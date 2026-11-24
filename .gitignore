@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+.yarn/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Build output
+dist/
+build/
+out/
+.vite/
+.turbo/
+*.tsbuildinfo
+
+# WhatsApp auth/session data (Baileys)
+wa_auth/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Testing
+coverage/
+
+# Caches
+.cache/
+.eslintcache
+
+# Firebase
+.firebase/
+firebase-debug.log*
+firebase-debug.*.log*
+
+# Editor and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Misc
+*.pem
+.vercel
