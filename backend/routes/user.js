@@ -28,8 +28,7 @@ userRouter.post('/', async (req, res) => {
       client: "example client name",
       email: "example@email.com",
       type: "video",
-      googleSynced: true,
-      color: "#4f46e5",
+      color: "#3f6b52",
       notes: "Review Q3 OKRs and roadmap planning",
     });
     res.status(201).json(toPlain(saved));

@@ -11,15 +11,24 @@ const daySchema = new mongoose.Schema(
 
 export const DEFAULT_PAYMENT_PROVIDERS = [
   {
-    type: "2checkout",
-    enabled: false,
-    merchantCode: "",
-    secretKey: "",
+    type: "paystack",
+    enabled: true,
     sandbox: true,
   },
 ];
 
+export const DEFAULT_PAYOUT = {
+  bankCode: "",
+  bankName: "",
+  accountNumber: "",
+  accountName: "",
+  recipientCode: "",
+  verifiedAt: null,
+};
+
 export const DEFAULT_SETTINGS = {
+  bookingMode: "booking",
+  services: [],
   notifications: {
     emailReminders: true,
     reminder24h: true,
@@ -28,9 +37,10 @@ export const DEFAULT_SETTINGS = {
   payments: {
     enabled: false,
     amount: 0,
-    currency: "USD",
+    currency: "NGN",
     providers: DEFAULT_PAYMENT_PROVIDERS,
   },
+  payout: DEFAULT_PAYOUT,
   availability: {
     monday: { enabled: true, start: "09:00", end: "17:00" },
     tuesday: { enabled: true, start: "09:00", end: "17:00" },
@@ -44,11 +54,21 @@ export const DEFAULT_SETTINGS = {
 
 const providerSchema = new mongoose.Schema(
   {
-    type: { type: String, enum: ["2checkout"], required: true },
-    enabled: { type: Boolean, default: false },
-    merchantCode: { type: String, default: "" },
-    secretKey: { type: String, default: "" },
+    type: { type: String, enum: ["paystack"], required: true },
+    enabled: { type: Boolean, default: true },
     sandbox: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
+const payoutSchema = new mongoose.Schema(
+  {
+    bankCode: { type: String, default: "" },
+    bankName: { type: String, default: "" },
+    accountNumber: { type: String, default: "" },
+    accountName: { type: String, default: "" },
+    recipientCode: { type: String, default: "" },
+    verifiedAt: { type: Date, default: null },
   },
   { _id: false }
 );
@@ -56,6 +76,16 @@ const providerSchema = new mongoose.Schema(
 const settingsSchema = new mongoose.Schema(
   {
     userId: { type: String, required: true, unique: true },
+    bookingMode: {
+      type: String,
+      enum: ["meeting", "booking"],
+      default: "booking",
+    },
+    services: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+      validate: (v) => v.length <= 12,
+    },
     notifications: {
       emailReminders: { type: Boolean, default: true },
       reminder24h: { type: Boolean, default: true },
@@ -64,13 +94,14 @@ const settingsSchema = new mongoose.Schema(
     payments: {
       enabled: { type: Boolean, default: false },
       amount: { type: Number, default: 0, min: 0 },
-      currency: { type: String, default: "USD" },
+      currency: { type: String, default: "NGN" },
       providers: {
         type: [providerSchema],
         default: () => DEFAULT_PAYMENT_PROVIDERS.map((p) => ({ ...p })),
         validate: (v) => v.length <= 20,
       },
     },
+    payout: { type: payoutSchema, default: () => ({ ...DEFAULT_PAYOUT }) },
     availability: {
       monday: { type: daySchema, default: () => ({}) },
       tuesday: { type: daySchema, default: () => ({}) },

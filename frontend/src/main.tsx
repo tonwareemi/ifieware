@@ -1,33 +1,49 @@
-  import React from "react"
-  import { createRoot } from "react-dom/client";
-  import App from "./app/App.tsx";
-  import Landing from "./app/landing.tsx"
-  import {
-  createBrowserRouter,
-  RouterProvider,
-} from "react-router-dom";
-  import AuthForm from "./app/auth-form.tsx";
-  import "./styles/index.css";
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { Toaster } from "sonner";
+import LandingPage from "./app/pages/LandingPage.tsx";
+import AuthPage from "./app/pages/AuthPage.tsx";
+import DashboardPage from "./app/pages/DashboardPage.tsx";
+import BookingPage from "./app/pages/BookingPage.tsx";
+import ClientAccountPage from "./app/pages/ClientAccountPage.tsx";
+import LegacyRedirect from "./app/App.tsx";
+import "./styles/index.css";
 
-
-  const router = createBrowserRouter([
+const router = createBrowserRouter([
   {
     path: "/",
-    element: <Landing/>,
+    element: <LandingPage />,
   },
   {
-    path : "/auth",
-    element: <AuthForm/>
+    path: "/auth",
+    element: <AuthPage />,
   },
   {
-    path:"/dashboard",
-    element: <App/>
-  }
+    path: "/book/:userId",
+    element: <BookingPage />,
+  },
+  {
+    path: "/account",
+    element: <ClientAccountPage />,
+  },
+  {
+    path: "/dashboard",
+    element: <DashboardPage />,
+  },
+  {
+    path: "/dashboard/:section",
+    element: <DashboardPage />,
+  },
+  {
+    path: "*",
+    element: <LegacyRedirect />,
+  },
 ]);
 
-  createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
     <RouterProvider router={router} />
-  </React.StrictMode>
-  );
-  
+    <Toaster position="top-right" richColors closeButton />
+  </React.StrictMode>,
+);

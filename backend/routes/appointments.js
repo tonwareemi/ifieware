@@ -3,7 +3,11 @@ import Appointment from "../models/Appointment.js";
 import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
 import { sendEmail } from "../services/email.js";
 import { sendWhatsAppMessage } from "../services/whatsapp.js";
-import { toPlain, toPlainArray } from "../utils.js";
+import { toPlain, toPlainArray, sanitizeVendorAppointment, sanitizeVendorAppointments } from "../utils.js";
+import {
+  retryAppointmentPayout,
+  verifyAppointmentCode,
+} from "../services/paymentFlow.js";
 
 const apptRouter = express.Router();
 
@@ -17,7 +21,6 @@ apptRouter.post("/add", async (req, res) => {
     email,
     phone,
     type,
-    googleSynced,
     color,
     notes,
     userId,
@@ -32,7 +35,12 @@ apptRouter.post("/add", async (req, res) => {
   try {
     const id = Date.now().toString();
 
-    const existing = await Appointment.findOne({ userId, date, time });
+    const existing = await Appointment.findOne({
+      userId,
+      date,
+      time,
+      status: { $ne: "cancelled" },
+    });
     if (existing) {
       return res.status(409).json({
         success: false,
@@ -50,14 +58,13 @@ apptRouter.post("/add", async (req, res) => {
       email,
       phone: phone || "",
       type,
-      googleSynced: googleSynced || false,
       color,
       notes: notes || "",
       userId,
     });
 
     const allAppts = await Appointment.find({ userId }).sort({ createdAt: 1 });
-    res.status(201).json(toPlainArray(allAppts));
+    res.status(201).json(sanitizeVendorAppointments(allAppts));
   } catch (e) {
     console.error("Error adding appointment:", e);
     res.status(500).json({ error: "Internal server error" });
@@ -75,7 +82,7 @@ apptRouter.get("/:userId", async (req, res) => {
         .status(404)
         .json({ error: "No appointments found for this user" });
     }
-    res.status(200).json(toPlainArray(appts));
+    res.status(200).json(sanitizeVendorAppointments(appts));
   } catch (error) {
     console.error("Error fetching appointments from MongoDB:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -91,7 +98,7 @@ apptRouter.get("/:userId/:apptId", async (req, res) => {
         .status(404)
         .json({ error: "No appointments found for this user" });
     }
-    res.status(200).json(toPlain(appt));
+    res.status(200).json(sanitizeVendorAppointment(appt));
   } catch (error) {
     console.error("Error fetching appointment from MongoDB:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -110,16 +117,83 @@ apptRouter.post("/:userId/:apptId", async (req, res) => {
         .json({ error: "No appointments found for this user" });
     }
 
-    await Appointment.updateOne({ userId, id: apptId }, { ...req.body, id: appt.id });
+    // Only editable appointment fields are accepted from the vendor.
+    // Payment, verification code, payout/refund and client linkage fields
+    // must never be overwritten by the edit modal.
+    const editable = [
+      "title",
+      "date",
+      "time",
+      "duration",
+      "client",
+      "email",
+      "phone",
+      "type",
+      "color",
+      "notes",
+    ];
+    for (const key of editable) {
+      if (req.body?.[key] !== undefined) appt[key] = req.body[key];
+    }
+    await appt.save();
 
     const allAppts = await Appointment.find({ userId }).sort({ createdAt: 1 });
     res.status(200).json({
       success: true,
       message: "Appointment updated successfully",
-      data: toPlainArray(allAppts),
+      data: sanitizeVendorAppointments(allAppts),
     });
   } catch (error) {
     console.error("Error updating appointment in MongoDB:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// Vendor enters the 6-digit client code shown in the appointment details.
+// A valid code triggers an automatic Paystack payout to the vendor.
+apptRouter.post("/:userId/:apptId/verify-code", async (req, res) => {
+  const { userId, apptId } = req.params;
+  const { code } = req.body || {};
+  try {
+    const appt = await Appointment.findOne({ userId, id: apptId });
+    if (!appt) {
+      return res.status(404).json({ error: "Appointment not found" });
+    }
+    const result = await verifyAppointmentCode(appt, code);
+    const payload = {
+      success: result.ok,
+      message: result.message,
+      payoutStatus: result.payoutStatus || result.appt?.payment?.payoutStatus,
+      attemptsRemaining: result.attemptsRemaining,
+      appointment: result.appt
+        ? sanitizeVendorAppointment(result.appt)
+        : undefined,
+    };
+    return res.status(result.ok ? 200 : result.status || 400).json(payload);
+  } catch (error) {
+    console.error("Error verifying client code:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+apptRouter.post("/:userId/:apptId/retry-payout", async (req, res) => {
+  const { userId, apptId } = req.params;
+  try {
+    const appt = await Appointment.findOne({ userId, id: apptId });
+    if (!appt) {
+      return res.status(404).json({ error: "Appointment not found" });
+    }
+    const result = await retryAppointmentPayout(appt);
+    return res.status(result.ok ? 200 : result.status || 400).json({
+      success: result.ok,
+      message: result.message,
+      payoutStatus: result.payoutStatus || result.appt?.payment?.payoutStatus,
+      appointment: result.appt
+        ? sanitizeVendorAppointment(result.appt)
+        : undefined,
+    });
+  } catch (error) {
+    console.error("Error retrying payout:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -133,7 +207,7 @@ apptRouter.delete("/:userId/:apptId", async (req, res) => {
     }
     await Appointment.deleteOne({ userId, id: apptId });
     const allAppts = await Appointment.find({ userId }).sort({ createdAt: 1 });
-    res.status(200).json(toPlainArray(allAppts));
+    res.status(200).json(sanitizeVendorAppointments(allAppts));
   } catch (e) {
     console.error(e.message);
     res.status(500).json({ error: "Internal server error" });
