@@ -230,7 +230,7 @@ export function PaymentSettingsCard({
         <p>
           Paystack webhook URL:{" "}
           <code className="bg-muted px-1 rounded break-all">
-            /payments/webhook/paystack
+            /api/payments/webhook/paystack
           </code>
         </p>
       </div>

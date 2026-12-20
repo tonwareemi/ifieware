@@ -19,6 +19,7 @@ import {
 } from "firebase/auth";
 import auth from "../../firebase.ts";
 import { BrandMark, Wordmark } from "../components/Brand";
+import { API } from "../lib/api";
 
 const PERKS = [
   "No credit card needed",
@@ -38,7 +39,6 @@ export default function AuthForm() {
   const [isLogin, setIsLogin] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [signingUp, setSigningUp] = useState(false);
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
   useEffect(() => {
     const user = localStorage.getItem("userScheduly");
@@ -63,7 +63,7 @@ export default function AuthForm() {
       );
       const user = userCredential.user;
 
-      const credential = await fetch(`${apiUrl}/users/${user.uid}`);
+      const credential = await fetch(API(`/users/${user.uid}`));
 
       const result = await credential.json();
       localStorage.setItem("userScheduly", JSON.stringify(result));
@@ -123,7 +123,7 @@ export default function AuthForm() {
       const newUser = user.user;
       // console.log("User successfully created:", newUser);
       console.log("User ID:", newUser.uid);
-      const api = fetch(`${apiUrl}/users/`, {
+      const api = fetch(API("/users"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

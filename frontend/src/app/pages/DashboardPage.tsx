@@ -78,7 +78,7 @@ export default function DashboardPage() {
     if (!user?.id) return;
     let cancelled = false;
     const loadAppointments = () => {
-      fetch(`${import.meta.env.VITE_API_URL}/appointments/${user.id}`)
+      fetch(API(`/appointments/${user.id}`))
         .then((res) => res.json())
         .then((data) => {
           if (cancelled) return;
@@ -371,7 +371,7 @@ function AdminApp({
         //   }
         // });
 
-        await fetch(`${import.meta.env.VITE_API_URL}/appointments/add`, {
+        await fetch(API("/appointments/add"), {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -417,7 +417,7 @@ function AdminApp({
       try {
         const user = JSON.parse(localStorage.getItem("userScheduly") || "null");
         const data = await fetch(
-          `${import.meta.env.VITE_API_URL}/appointments/${user.id}/${id}`,
+          API(`/appointments/${user.id}/${id}`),
           {
             method: "DELETE",
             headers: {
@@ -443,7 +443,7 @@ function AdminApp({
       try {
         const user = JSON.parse(localStorage.getItem("userScheduly") || "null");
         const prom = await fetch(
-          `${import.meta.env.VITE_API_URL}/appointments/${user.id}/${appt.id}`,
+          API(`/appointments/${user.id}/${appt.id}`),
           {
             method: "POST",
             headers: {

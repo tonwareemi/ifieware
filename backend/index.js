@@ -1,19 +1,20 @@
-import 'dotenv/config'
-import express from 'express'
-import cors from 'cors'
-import mongoose from 'mongoose'
-import userRouter from './routes/user.js'
-import apptRouter from './routes/appointments.js';
-import settingsRouter from './routes/settings.js'
-import paymentsRouter from './routes/payments.js'
-import clientsRouter from './routes/clients.js'
-import { processExpiredAppointments } from './services/paymentFlow.js'
-import Settings from './models/Settings.js'
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import mongoose from "mongoose";
+import userRouter from "./routes/user.js";
+import apptRouter from "./routes/appointments.js";
+import settingsRouter from "./routes/settings.js";
+import paymentsRouter from "./routes/payments.js";
+import clientsRouter from "./routes/clients.js";
+import { processExpiredAppointments } from "./services/paymentFlow.js";
+import Settings from "./models/Settings.js";
 
-const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/ifieware'
-await mongoose.connect(mongoUri)
-mongoose.connection.on("error", (err) => console.error("MongoDB error:", err))
-console.log("Connected to MongoDB")
+const mongoUri =
+  process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/ifieware";
+await mongoose.connect(mongoUri);
+mongoose.connection.on("error", (err) => console.error("MongoDB error:", err));
+console.log("Connected to MongoDB");
 
 // Migrate any legacy per-vendor payment provider credentials to the single
 // platform Paystack model (secrets live only in server env).
@@ -23,15 +24,19 @@ try {
     {
       $set: {
         "payments.currency": "NGN",
-        "payments.providers": [{ type: "paystack", enabled: true, sandbox: true }],
+        "payments.providers": [
+          { type: "paystack", enabled: true, sandbox: true },
+        ],
       },
-    }
+    },
   );
   if (result.modifiedCount > 0) {
-    console.log(`Normalized payment settings for ${result.modifiedCount} vendor(s)`)
+    console.log(
+      `Normalized payment settings for ${result.modifiedCount} vendor(s)`,
+    );
   }
 } catch (error) {
-  console.warn("Payment settings migration skipped:", error.message)
+  console.warn("Payment settings migration skipped:", error.message);
 }
 
 const app = express();
@@ -42,39 +47,39 @@ app.use(
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
-  })
+  }),
 );
 
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() })
-})
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", timestamp: new Date().toISOString() });
+});
 
-app.use('/users', userRouter);
-app.use('/appointments', apptRouter);
-app.use('/settings', settingsRouter);
-app.use('/payments', paymentsRouter);
-app.use('/clients', clientsRouter);
+app.use("/api/users", userRouter);
+app.use("/api/appointments", apptRouter);
+app.use("/api/settings", settingsRouter);
+app.use("/api/payments", paymentsRouter);
+app.use("/api/clients", clientsRouter);
 
 app.use((err, _req, res, _next) => {
-  console.error('Unhandled error:', err)
-  res.status(500).json({ error: 'Internal server error' })
-})
+  console.error("Unhandled error:", err);
+  res.status(500).json({ error: "Internal server error" });
+});
 
 // Automatically refund paid appointments whose verification code was not
 // redeemed within 1 hour after the appointment time.
-const EXPIRY_SWEEP_MS = 60 * 1000
+const EXPIRY_SWEEP_MS = 60 * 1000;
 async function runExpirySweep() {
   try {
-    const count = await processExpiredAppointments(new Date())
-    if (count > 0) console.log(`Auto-refunded ${count} expired appointment(s)`)
+    const count = await processExpiredAppointments(new Date());
+    if (count > 0) console.log(`Auto-refunded ${count} expired appointment(s)`);
   } catch (error) {
-    console.error('Expiry sweep failed:', error.message)
+    console.error("Expiry sweep failed:", error.message);
   }
 }
-setTimeout(runExpirySweep, 5000)
-setInterval(runExpirySweep, EXPIRY_SWEEP_MS)
+setTimeout(runExpirySweep, 5000);
+setInterval(runExpirySweep, EXPIRY_SWEEP_MS);
 
-const PORT = process.env.PORT || 3000
+const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
