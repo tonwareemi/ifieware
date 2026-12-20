@@ -8,6 +8,7 @@ import settingsRouter from "./routes/settings.js";
 import paymentsRouter from "./routes/payments.js";
 import clientsRouter from "./routes/clients.js";
 import { processExpiredAppointments } from "./services/paymentFlow.js";
+import { processDueReminders } from "./services/reminders.js";
 import Settings from "./models/Settings.js";
 
 const mongoUri =
@@ -78,6 +79,19 @@ async function runExpirySweep() {
 }
 setTimeout(runExpirySweep, 5000);
 setInterval(runExpirySweep, EXPIRY_SWEEP_MS);
+
+// Automatically email/Send a reminder 24 hours before upcoming appointments.
+const REMINDER_SWEEP_MS = 60 * 1000;
+async function runReminderSweep() {
+  try {
+    const count = await processDueReminders(new Date());
+    if (count > 0) console.log(`Sent ${count} appointment reminder(s)`);
+  } catch (error) {
+    console.error("Reminder sweep failed:", error.message);
+  }
+}
+setTimeout(runReminderSweep, 7000);
+setInterval(runReminderSweep, REMINDER_SWEEP_MS);
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

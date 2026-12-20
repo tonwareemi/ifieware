@@ -53,6 +53,7 @@ export function ApptDetailPanel({
 }) {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [current, setCurrent] = useState<Appointment>(appt);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -65,6 +66,8 @@ export function ApptDetailPanel({
     setCode("");
     setActionMessage("");
     setActionError("");
+    setSendError("");
+    setSent(false);
     // Only reset when switching to a different appointment; parent updates
     // for the same appointment should not clear action feedback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,17 +100,27 @@ export function ApptDetailPanel({
   const handleSend = async () => {
     if (!user?.id) return;
     setSending(true);
+    setSendError("");
     try {
-      await fetch(API(`/appointments/${user.id}/${current.id}/remind`), {
+      const res = await fetch(API(`/appointments/${user.id}/${current.id}/remind`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        setSendError(
+          data.message || data.error || "Could not send reminder. Try again.",
+        );
+        setSending(false);
+        return;
+      }
+      setSent(true);
+      onSendReminder();
     } catch (err) {
       console.error("Send reminder error:", err);
+      setSendError("Could not send reminder. Check your connection and try again.");
     }
     setSending(false);
-    setSent(true);
-    onSendReminder();
   };
 
   const handleVerifyCode = async () => {
@@ -528,6 +541,12 @@ export function ApptDetailPanel({
               Cancel
             </button>
           </div>
+          {sendError && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#e8c9bd] bg-[#fbeee8] px-3 py-2.5 text-xs leading-5 text-[#8d3f2c]">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>{sendError}</span>
+            </div>
+          )}
         </div>
       </div>
     </div>

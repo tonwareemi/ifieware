@@ -86,6 +86,7 @@ const appointmentSchema = new mongoose.Schema(
       enum: ["scheduled", "cancelled", "completed"],
       default: "scheduled",
     },
+    reminder24hSentAt: { type: Date, default: null },
     services: { type: [bookedServiceSchema], default: [] },
     payment: { type: paymentSchema, default: () => ({}) },
   },

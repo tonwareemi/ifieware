@@ -70,6 +70,7 @@ export interface Appointment {
   color: string;
   notes?: string;
   status?: "scheduled" | "cancelled" | "completed";
+  reminder24hSentAt?: string | null;
   clientId?: string | null;
   services?: BookedService[];
   payment?: AppointmentPayment;

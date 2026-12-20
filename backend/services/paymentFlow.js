@@ -6,6 +6,7 @@ import Settings, {
 } from "../models/Settings.js";
 import User from "../models/User.js";
 import { sendEmail } from "./email.js";
+import { buildPaymentCodeEmail } from "./emailTemplates.js";
 import { sendWhatsAppMessage } from "./whatsapp.js";
 import {
   getPlatformSecretKey,
@@ -229,26 +230,7 @@ async function deliverCodeToClient(appt, code) {
     hour: "numeric",
     minute: "2-digit",
   });
-  const subject = `Your booking verification code: ${code}`;
-  const text =
-    `Hi ${appt.client},\n\n` +
-    `Your payment for "${appt.title}" was received.\n\n` +
-    `Your verification code is: ${code}\n\n` +
-    `Give this code to your vendor when you attend your appointment. ` +
-    `The code is valid until ${expiryLabel} (1 hour after the appointment time).\n\n` +
-    `Date: ${appt.date}\nTime: ${appt.time}\nDuration: ${appt.duration} minutes\n\n` +
-    `You can also view your code and appointments in your account.`;
-  const html =
-    `<h2>Payment received</h2>` +
-    `<p>Hi <strong>${appt.client}</strong>,</p>` +
-    `<p>Your payment for <strong>${appt.title}</strong> was received.</p>` +
-    `<p style="font-size:28px;font-weight:700;letter-spacing:4px;padding:12px 16px;background:#edf3e4;border-radius:10px;display:inline-block">${code}</p>` +
-    `<p>Give this code to your vendor when you attend your appointment.</p>` +
-    `<p>The code is valid until <strong>${expiryLabel}</strong> (1 hour after the appointment time).</p>` +
-    `<ul><li><strong>Date:</strong> ${appt.date}</li>` +
-    `<li><strong>Time:</strong> ${appt.time}</li>` +
-    `<li><strong>Duration:</strong> ${appt.duration} minutes</li></ul>` +
-    `<p>You can also view your code and appointments in your account.</p>`;
+  const { subject, text, html } = buildPaymentCodeEmail(appt, code);
 
   const emailResult = await sendEmail({ to: appt.email, subject, text, html });
   if (!emailResult.sent) {

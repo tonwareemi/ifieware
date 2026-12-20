@@ -2,12 +2,15 @@ import express from "express";
 import Appointment from "../models/Appointment.js";
 import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
 import { sendEmail } from "../services/email.js";
+import { buildReminderEmail } from "../services/emailTemplates.js";
 import { sendWhatsAppMessage } from "../services/whatsapp.js";
 import { toPlain, toPlainArray, sanitizeVendorAppointment, sanitizeVendorAppointments } from "../utils.js";
 import {
+  appointmentStartDate,
   retryAppointmentPayout,
   verifyAppointmentCode,
 } from "../services/paymentFlow.js";
+import { REMINDER_LEAD_MS } from "../services/reminders.js";
 
 const apptRouter = express.Router();
 
@@ -225,25 +228,7 @@ apptRouter.post("/:userId/:apptId/remind", async (req, res) => {
     const settings = await Settings.findOne({ userId });
     const notifications = settings?.notifications || DEFAULT_SETTINGS.notifications;
 
-    const subject = `Reminder: ${appt.title}`;
-    const text =
-      `Hi ${appt.client},\n\n` +
-      `This is a reminder about your upcoming appointment:\n\n` +
-      `  • Title: ${appt.title}\n` +
-      `  • Date: ${appt.date}\n` +
-      `  • Time: ${appt.time}\n` +
-      `  • Duration: ${appt.duration} minutes\n\n` +
-      `We look forward to seeing you!`;
-    const html =
-      `<h2>Reminder: ${appt.title}</h2>` +
-      `<p>Hi <strong>${appt.client}</strong>,</p>` +
-      `<p>This is a reminder about your upcoming appointment:</p>` +
-      `<ul>` +
-      `<li><strong>Title:</strong> ${appt.title}</li>` +
-      `<li><strong>Date:</strong> ${appt.date}</li>` +
-      `<li><strong>Time:</strong> ${appt.time}</li>` +
-      `<li><strong>Duration:</strong> ${appt.duration} minutes</li>` +
-      `</ul><p>We look forward to seeing you!</p>`;
+    const { subject, text, html } = buildReminderEmail(appt);
 
     const results = {};
 
@@ -263,11 +248,38 @@ apptRouter.post("/:userId/:apptId/remind", async (req, res) => {
       results.whatsapp = { sent: false, skipped: "whatsapp notifications disabled in settings" };
     }
 
-    const message =
-      `Reminder sent to ${appt.email} for "${appt.title}"` +
-      (results.whatsapp?.sent ? ` and to ${appt.phone} via WhatsApp` : "");
+    if (results.email?.sent) {
+      // Avoid sending the automatic 24-hour email right after a manual one.
+      const start = appointmentStartDate(appt);
+      const now = Date.now();
+      if (
+        start.getTime() > now &&
+        start.getTime() - now <= REMINDER_LEAD_MS &&
+        !appt.reminder24hSentAt
+      ) {
+        await Appointment.updateOne(
+          { _id: appt._id, reminder24hSentAt: null },
+          { $set: { reminder24hSentAt: new Date(now) } }
+        );
+      }
+    }
+
+    const channels = [];
+    if (results.email?.sent) channels.push(`email to ${appt.email}`);
+    if (results.whatsapp?.sent) channels.push(`WhatsApp to ${appt.phone}`);
+    const success = channels.length > 0;
+    let message;
+    if (success) {
+      message = `Reminder sent via ${channels.join(" and ")} for "${appt.title}"`;
+    } else {
+      const error =
+        results.email?.error ||
+        results.whatsapp?.error ||
+        "No reminder channel is enabled or available.";
+      message = `Reminder could not be sent: ${error}`;
+    }
     console.log(message);
-    res.status(200).json({ success: true, message, results });
+    res.status(200).json({ success, message, results });
   } catch (e) {
     console.error("Error sending reminder:", e);
     res.status(500).json({ error: "Internal server error" });
