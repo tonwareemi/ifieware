@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, CreditCard, Loader2 } from "lucide-react";
 import type { BookingMode, PaymentSettings } from "../types";
 import { DEFAULT_CURRENCY } from "../lib/constants";
-import { calculateFeeBreakdown } from "../lib/fees";
+import { calculateFeeBreakdown, calculatePlatformNet } from "../lib/fees";
 import { API } from "../lib/api";
 import { formatMoney } from "../lib/utils";
 
@@ -168,7 +168,7 @@ export function PaymentSettingsCard({
       <div className="mt-4 rounded-xl border border-border bg-secondary/30 p-4">
         <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
           <CreditCard className="w-3.5 h-3.5 text-primary" />
-          How payment splits (client pays all fees)
+          How payment splits
         </div>
         <div className="mt-3 space-y-2 text-xs">
           <div className="flex items-center justify-between">
@@ -179,15 +179,15 @@ export function PaymentSettingsCard({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">
-              Platform fee (3%, kept by platform)
+              Platform fee (1.5%, deducted from vendor)
             </span>
             <span className="font-medium text-foreground">
-              + {formatMoney(preview.platformFee, DEFAULT_CURRENCY)}
+              − {formatMoney(preview.platformFee, DEFAULT_CURRENCY)}
             </span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">
-              Estimated Paystack transaction fee
+              Paystack transaction fee
             </span>
             <span className="font-medium text-foreground">
               + {formatMoney(preview.paystackFee, DEFAULT_CURRENCY)}
@@ -195,10 +195,18 @@ export function PaymentSettingsCard({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">
-              Estimated Paystack transfer fee
+              Paystack transfer fee
             </span>
             <span className="font-medium text-foreground">
               + {formatMoney(preview.transferFee, DEFAULT_CURRENCY)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">
+              Platform net after Paystack fees
+            </span>
+            <span className="font-medium text-foreground">
+              {formatMoney(calculatePlatformNet(preview), DEFAULT_CURRENCY)}
             </span>
           </div>
           <div className="pt-2 border-t border-border flex items-center justify-between text-sm font-semibold">

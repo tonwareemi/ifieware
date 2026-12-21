@@ -27,7 +27,7 @@ export function sanitizePublicPayments(settings) {
   const platformConfigured = isPlatformPaystackConfigured();
   const base = {
     platformConfigured,
-    feePercent: 0.03,
+    feePercent: 0.015,
     currency: "NGN",
     providers: [{ type: "paystack", configured: platformConfigured }],
   };

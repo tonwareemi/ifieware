@@ -26,12 +26,13 @@ const paymentSchema = new mongoose.Schema(
       default: "not_required",
     },
     provider: { type: String, default: null },
-    // Total charged to the client (base + platform fee + Paystack fees).
+    // Total charged to the client (base + Paystack fees). The platform fee is
+    // deducted from the vendor payout.
     amount: { type: Number, default: 0 },
     currency: { type: String, default: "NGN" },
     baseAmount: { type: Number, default: 0 },
     platformFee: { type: Number, default: 0 },
-    platformFeePercent: { type: Number, default: 0.03 },
+    platformFeePercent: { type: Number, default: 0.015 },
     paystackFee: { type: Number, default: 0 },
     transferFee: { type: Number, default: 0 },
     vendorPayout: { type: Number, default: 0 },

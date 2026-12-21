@@ -27,6 +27,7 @@ export function BookingModal({
     duration: editing?.duration ?? 30,
     client: editing?.client ?? "",
     email: editing?.email ?? "",
+    phone: editing?.phone ?? "",
     type: editing?.type ?? ("video" as AppointmentType),
     notes: editing?.notes ?? "",
     color: editing?.color ?? "#3f6b52",
@@ -217,6 +218,23 @@ export function BookingModal({
               value={form.email}
               onChange={(e) => field("email", e.target.value)}
             />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Client Phone{" "}
+              <span className="normal-case font-normal">(optional)</span>
+            </label>
+            <input
+              type="tel"
+              className="w-full mt-1.5 px-3 py-2.5 rounded-lg border border-border bg-input-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
+              placeholder="+234 801 234 5678"
+              value={form.phone}
+              onChange={(e) => field("phone", e.target.value)}
+            />
+            <p className="text-[11px] text-muted-foreground mt-1.5">
+              Used to send reminders and the booking code on WhatsApp.
+            </p>
           </div>
 
           <div>

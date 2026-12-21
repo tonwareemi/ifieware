@@ -1,4 +1,5 @@
 import type { Appointment, DayAvailability } from "../types";
+import { DEFAULT_MIN_NOTICE_DAYS } from "./constants";
 
 export const today = new Date();
 export const fmt = (d: Date) => d.toISOString().slice(0, 10);
@@ -45,9 +46,28 @@ export function getFreeSlots(dateStr: string, appointments: Appointment[], daySe
   return allSlots(daySettings).filter((s) => !slotIsBusy(dateStr, s, appointments));
 }
 
-export function isDayAvailable(dateStr: string, appointments: Appointment[], daySettings?: DayAvailability): boolean {
+export function addDaysToDateString(dateStr: string, days: number) {
+  const date = new Date(`${dateStr}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return dateStr;
+  date.setUTCDate(date.getUTCDate() + Math.floor(Number(days) || 0));
+  return date.toISOString().slice(0, 10);
+}
+
+export function earliestBookingDate(
+  minNoticeDays = DEFAULT_MIN_NOTICE_DAYS,
+) {
+  const days = Math.max(0, Math.floor(Number(minNoticeDays) || 0));
+  return addDaysToDateString(fmt(new Date()), days);
+}
+
+export function isDayAvailable(
+  dateStr: string,
+  appointments: Appointment[],
+  daySettings?: DayAvailability,
+  minNoticeDays = DEFAULT_MIN_NOTICE_DAYS,
+): boolean {
   if (daySettings && !daySettings.enabled) return false;
-  if (dateStr < fmt(today)) return false;
+  if (dateStr < earliestBookingDate(minNoticeDays)) return false;
   return getFreeSlots(dateStr, appointments, daySettings).length > 0;
 }
 

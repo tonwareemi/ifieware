@@ -10,16 +10,28 @@ import qrcode from "qrcode-terminal";
 const AUTH_DIR = process.env.WA_AUTH_DIR || "./wa_auth";
 
 let sock = null;
+let connecting = null;
 let connected = false;
 
-function toJid(phone) {
-  const digits = String(phone).replace(/\D/g, "");
-  const withoutZero = digits.startsWith("0") ? digits.slice(1) : digits;
-  return `${withoutZero}@s.whatsapp.net`;
+// Converts common phone formats (e.g. "+234 801…", "0801…", "234801…")
+// into the international digits required for a WhatsApp JID.
+export function normalizePhoneNumber(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith("0")) {
+    // Nigerian local format: 08012345678 -> 2348012345678.
+    digits = digits.length === 11 ? `234${digits.slice(1)}` : digits.slice(1);
+  }
+  return digits;
 }
 
-async function getSocket() {
-  if (sock) return sock;
+function toJid(phone) {
+  return `${normalizePhoneNumber(phone)}@s.whatsapp.net`;
+}
+
+async function createSocket() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   let version;
   try {
@@ -27,15 +39,16 @@ async function getSocket() {
   } catch {
     version = undefined;
   }
-  sock = makeWASocket({
+  const socket = makeWASocket({
     version,
     auth: state,
     printQRInTerminal: true,
     logger: pino({ level: "warn" }),
   });
-  sock.ev.on("creds.update", saveCreds);
+  sock = socket;
+  socket.ev.on("creds.update", saveCreds);
 
-  sock.ev.on("connection.update", (update) => {
+  socket.ev.on("connection.update", (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
       console.log("WhatsApp QR code — scan with your phone:");
@@ -49,10 +62,12 @@ async function getSocket() {
         `WhatsApp disconnected (${statusCode || "unknown"})` +
           (shouldReconnect ? " — reconnecting in 5s" : " — scan QR again to relink")
       );
+      sock = null;
       if (shouldReconnect) {
         setTimeout(() => {
-          sock = null;
-          getSocket();
+          getSocket().catch((err) =>
+            console.warn("WhatsApp reconnect failed:", err.message)
+          );
         }, 5000);
       }
     } else if (connection === "open") {
@@ -61,7 +76,17 @@ async function getSocket() {
     }
   });
 
-  return sock;
+  return socket;
+}
+
+async function getSocket() {
+  if (sock) return sock;
+  if (!connecting) {
+    connecting = createSocket().finally(() => {
+      connecting = null;
+    });
+  }
+  return connecting;
 }
 
 function waitForConnection(timeoutMs) {
@@ -80,6 +105,10 @@ export async function sendWhatsAppMessage(phone, message, timeoutMs = 10000) {
   if (!phone) {
     return { sent: false, error: "No phone number provided" };
   }
+  const digits = normalizePhoneNumber(phone);
+  if (digits.length < 8 || digits.length > 15) {
+    return { sent: false, error: "Invalid phone number" };
+  }
   try {
     const client = await getSocket();
     const opened = await waitForConnection(timeoutMs);
@@ -89,7 +118,7 @@ export async function sendWhatsAppMessage(phone, message, timeoutMs = 10000) {
         error: "WhatsApp not connected — scan the QR code printed in the server terminal",
       };
     }
-    await client.sendMessage(toJid(phone), { text: message });
+    await client.sendMessage(toJid(digits), { text: message });
     return { sent: true };
   } catch (error) {
     console.error("WhatsApp send error:", error);

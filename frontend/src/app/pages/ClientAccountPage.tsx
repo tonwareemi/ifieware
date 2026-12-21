@@ -29,6 +29,7 @@ import {
 } from "../lib/clientAuth";
 import { formatMoney } from "../lib/utils";
 import { formatTime } from "../lib/calendar";
+import { calculatePlatformNet } from "../lib/fees";
 
 function paymentStatusLabel(appt: ClientAppointment) {
   if (appt.status === "cancelled") {
@@ -479,23 +480,23 @@ export default function ClientAccountPage() {
                                 </div>
                                 <div className="flex justify-between">
                                   <span className="text-muted-foreground">
-                                    Platform fee (3%)
-                                  </span>
-                                  <span className="text-foreground">
-                                    {formatMoney(
-                                      payment.platformFee || 0,
-                                      currency,
-                                    )}
-                                  </span>
-                                </div>
-                                <div className="flex justify-between">
-                                  <span className="text-muted-foreground">
                                     Paystack fees
                                   </span>
                                   <span className="text-foreground">
                                     {formatMoney(
                                       (payment.paystackFee || 0) +
                                         (payment.transferFee || 0),
+                                      currency,
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-muted-foreground">
+                                    Platform net after Paystack fees
+                                  </span>
+                                  <span className="text-foreground">
+                                    {formatMoney(
+                                      calculatePlatformNet(payment),
                                       currency,
                                     )}
                                   </span>

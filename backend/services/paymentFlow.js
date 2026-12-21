@@ -8,13 +8,14 @@ import User from "../models/User.js";
 import { sendEmail } from "./email.js";
 import { buildPaymentCodeEmail } from "./emailTemplates.js";
 import { sendWhatsAppMessage } from "./whatsapp.js";
+import { resolveAppointmentPhone } from "./contacts.js";
 import {
   getPlatformSecretKey,
   initiatePaystackTransfer,
   refundPaystackTransaction,
 } from "./payment.js";
 
-export const PLATFORM_FEE_PERCENT = 0.03;
+export const PLATFORM_FEE_PERCENT = 0.015;
 export const MAX_CODE_ATTEMPTS = 5;
 export const CODE_VALID_AFTER_APPOINTMENT_MS = 60 * 60 * 1000;
 
@@ -34,6 +35,15 @@ export async function getSettingsFor(userId) {
   // Normalize legacy payment settings (e.g. old provider credentials/currency)
   // to the central platform Paystack model.
   let needsSave = false;
+  if (
+    settings.minNoticeDays === undefined ||
+    settings.minNoticeDays === null ||
+    !Number.isFinite(Number(settings.minNoticeDays)) ||
+    Number(settings.minNoticeDays) < 0
+  ) {
+    settings.minNoticeDays = 2;
+    needsSave = true;
+  }
   if (!settings.payout) {
     settings.payout = { ...DEFAULT_PAYOUT };
     needsSave = true;
@@ -73,23 +83,43 @@ export async function getSettingsFor(userId) {
 
 // ─── Fee calculation ─────────────────────────────────────────────────────────
 // Client pays:
-//   base amount + 3% platform fee + estimated Paystack transaction fee
-//   + estimated Paystack transfer fee.
-// Vendor receives the full base amount; the platform retains the 3% fee.
+//   base amount + Paystack transaction fee + Paystack transfer fee.
+// The 1.5% platform fee is deducted from the vendor's payout:
+//   vendor payout = base amount − 1.5% platform fee.
+//
+// Paystack Nigeria published pricing (checked December 2026):
+// - Local transactions: 1.5% + ₦100, with the ₦100 waived under ₦2,500,
+//   capped at ₦2,000.
+//   https://support.paystack.com/en/articles/2130306
+// - Transfers: ₦10 up to ₦5,000; ₦25 for ₦5,001–₦50,000; ₦50 above
+//   ₦50,000; plus ₦50 stamp duty for transfers of ₦10,000 and above.
+//   https://support.paystack.com/en/articles/2130370
 
-function estimatePaystackTransactionFee(chargeAmount) {
+const PAYSTACK_LOCAL_RATE = 0.015;
+const PAYSTACK_LOCAL_FLAT_FEE = 100;
+const PAYSTACK_LOCAL_FLAT_FEE_THRESHOLD = 2500;
+const PAYSTACK_LOCAL_FEE_CAP = 2000;
+const PAYSTACK_TRANSFER_STAMP_DUTY = 50;
+const PAYSTACK_TRANSFER_STAMP_DUTY_THRESHOLD = 10000;
+
+export function calculatePaystackTransactionFee(chargeAmount) {
   const amount = Math.max(0, Number(chargeAmount) || 0);
-  // Paystack Nigeria local card fee: 1.5% (no ₦100 for transactions up to
-  // ₦2,500) + ₦100 above ₦2,500, capped at ₦2,000.
-  const raw = amount <= 2500 ? amount * 0.015 : amount * 0.015 + 100;
-  return round2(Math.min(2000, raw));
+  if (amount <= 0) return 0;
+  const flat =
+    amount < PAYSTACK_LOCAL_FLAT_FEE_THRESHOLD ? 0 : PAYSTACK_LOCAL_FLAT_FEE;
+  return round2(
+    Math.min(PAYSTACK_LOCAL_FEE_CAP, amount * PAYSTACK_LOCAL_RATE + flat)
+  );
 }
 
-function estimatePaystackTransferFee(amount) {
-  const value = Number(amount) || 0;
-  if (value <= 5000) return 10;
-  if (value <= 50000) return 25;
-  return 50;
+export function calculatePaystackTransferFee(amount) {
+  const value = Math.max(0, Number(amount) || 0);
+  if (value <= 0) return 0;
+  let fee = value <= 5000 ? 10 : value <= 50000 ? 25 : 50;
+  if (value >= PAYSTACK_TRANSFER_STAMP_DUTY_THRESHOLD) {
+    fee += PAYSTACK_TRANSFER_STAMP_DUTY;
+  }
+  return round2(fee);
 }
 
 export function calculateFeeBreakdown(inputAmount) {
@@ -106,24 +136,21 @@ export function calculateFeeBreakdown(inputAmount) {
     };
   }
   const platformFee = round2(baseAmount * PLATFORM_FEE_PERCENT);
-  const transferFee = estimatePaystackTransferFee(baseAmount);
+  const vendorPayout = round2(baseAmount - platformFee);
+  const transferFee = calculatePaystackTransferFee(vendorPayout);
 
   // Gross the Paystack transaction fee up so the client covers the fee
-  // charged on the total amount.
-  let paystackFee = estimatePaystackTransactionFee(
-    baseAmount + platformFee + transferFee
+  // charged on the total amount. The client is not charged the platform fee.
+  let paystackFee = calculatePaystackTransactionFee(
+    baseAmount + transferFee
   );
   for (let i = 0; i < 5; i += 1) {
-    const total = round2(
-      baseAmount + platformFee + paystackFee + transferFee
-    );
-    const next = estimatePaystackTransactionFee(total);
+    const total = round2(baseAmount + paystackFee + transferFee);
+    const next = calculatePaystackTransactionFee(total);
     if (next === paystackFee) break;
     paystackFee = next;
   }
-  const clientTotal = round2(
-    baseAmount + platformFee + paystackFee + transferFee
-  );
+  const clientTotal = round2(baseAmount + paystackFee + transferFee);
   return {
     baseAmount,
     platformFee,
@@ -131,7 +158,7 @@ export function calculateFeeBreakdown(inputAmount) {
     paystackFee,
     transferFee,
     clientTotal,
-    vendorPayout: baseAmount,
+    vendorPayout,
   };
 }
 
@@ -237,9 +264,10 @@ async function deliverCodeToClient(appt, code) {
     console.warn(`Booking code email not sent for ${appt.id}:`, emailResult.error);
   }
 
-  if (appt.phone) {
+  const phone = await resolveAppointmentPhone(appt);
+  if (phone) {
     sendWhatsAppMessage(
-      appt.phone,
+      phone,
       `Your booking code for ${appt.title} is ${code}. Give it to your vendor at your appointment. Valid until ${expiryLabel}.`
     ).catch((err) => {
       console.warn(`Booking code WhatsApp not sent for ${appt.id}:`, err.message);
@@ -273,10 +301,22 @@ async function notifyVendor(appt, subject, message) {
 
 // ─── Mark paid + issue code ─────────────────────────────────────────────────
 
-export async function markAppointmentPaidByReference(reference) {
+function extractPaystackTransactionFee(transaction) {
+  if (!transaction || typeof transaction !== "object") return null;
+  const raw = Number(transaction.fees);
+  if (!Number.isFinite(raw) || raw < 0) return null;
+  // Paystack returns transaction amounts and fees in kobo.
+  return round2(raw / 100);
+}
+
+export async function markAppointmentPaidByReference(
+  reference,
+  paystackTransaction = null
+) {
   if (!reference) return null;
   const appt = await Appointment.findOne({ "payment.reference": reference });
   if (!appt) return null;
+  const actualPaystackFee = extractPaystackTransactionFee(paystackTransaction);
 
   if (appt.status === "cancelled") {
     // Payment arrived after cancellation (e.g. abandoned checkout completed
@@ -293,6 +333,13 @@ export async function markAppointmentPaidByReference(reference) {
     ["paid", "refund_pending", "refunded"].includes(appt.payment?.status) &&
     appt.payment?.codeEncrypted
   ) {
+    if (
+      actualPaystackFee !== null &&
+      appt.payment.paystackFee !== actualPaystackFee
+    ) {
+      appt.payment.paystackFee = actualPaystackFee;
+      await appt.save();
+    }
     return {
       appt,
       code: decryptCode(appt.payment.codeEncrypted),
@@ -313,6 +360,9 @@ export async function markAppointmentPaidByReference(reference) {
     "payment.codeAttempts": 0,
     "payment.refundFailureReason": null,
   };
+  if (actualPaystackFee !== null) {
+    update["payment.paystackFee"] = actualPaystackFee;
+  }
 
   const updated = await Appointment.findOneAndUpdate(
     {

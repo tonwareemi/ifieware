@@ -7,6 +7,7 @@ import AuthPage from "./app/pages/AuthPage.tsx";
 import DashboardPage from "./app/pages/DashboardPage.tsx";
 import BookingPage from "./app/pages/BookingPage.tsx";
 import ClientAccountPage from "./app/pages/ClientAccountPage.tsx";
+import AdminPage from "./app/pages/AdminPage.tsx";
 import LegacyRedirect from "./app/App.tsx";
 import "./styles/index.css";
 
@@ -34,6 +35,14 @@ const router = createBrowserRouter([
   {
     path: "/dashboard/:section",
     element: <DashboardPage />,
+  },
+  {
+    path: "/admin",
+    element: <AdminPage />,
+  },
+  {
+    path: "/admin/:section",
+    element: <AdminPage />,
   },
   {
     path: "*",

@@ -31,10 +31,10 @@ import type {
 } from "../types";
 import { BrandMark, Wordmark } from "../components/Brand";
 import { TypeBadge, TYPE_ICON } from "../components/TypeBadge";
-import { PAYMENT_PROVIDER_META } from "../lib/constants";
+import { PAYMENT_PROVIDER_META, normalizeMinNoticeDays } from "../lib/constants";
 import { API } from "../lib/api";
 import { formatMoney, normalizeServiceList } from "../lib/utils";
-import { calculateFeeBreakdown } from "../lib/fees";
+import { calculateFeeBreakdown, calculatePlatformNet } from "../lib/fees";
 import auth from "../../firebase";
 import {
   clientFetch,
@@ -98,6 +98,7 @@ export default function BookingPage() {
   const [cart, setCart] = useState<Record<string, number>>({});
 
   const bookingMode: BookingMode = settings?.bookingMode ?? "booking";
+  const minNoticeDays = normalizeMinNoticeDays(settings?.minNoticeDays);
   const requiresService = bookingMode === "booking";
   const serviceOptions = normalizeServiceList(settings?.services);
   const usesServiceMenu = requiresService && serviceOptions.length > 0;
@@ -161,9 +162,18 @@ export default function BookingPage() {
           email: current.email || firebaseUser.email || "",
           phone: current.phone || firebaseUser.phoneNumber || "",
         }));
-        syncClientWithBackend().catch((err) =>
-          console.warn("Client sync failed:", err.message),
-        );
+        syncClientWithBackend()
+          .then((client) => {
+            if (client?.phone) {
+              setForm((current) => ({
+                ...current,
+                phone: current.phone || client.phone,
+              }));
+            }
+          })
+          .catch((err) =>
+            console.warn("Client sync failed:", err.message),
+          );
       }
     });
     return unsubscribe;
@@ -314,7 +324,8 @@ export default function BookingPage() {
 
   const handleDayClick = (day: number) => {
     const ds = `${calDate.getFullYear()}-${String(calDate.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    if (!isDayAvailable(ds, appointments, getDaySettings(ds))) return;
+    if (!isDayAvailable(ds, appointments, getDaySettings(ds), minNoticeDays))
+      return;
     setSelectedDate(ds);
     setStep("slots");
   };
@@ -512,7 +523,7 @@ export default function BookingPage() {
     setForm({
       name: clientUser?.displayName || "",
       email: clientUser?.email || "",
-      phone: "",
+      phone: clientUser?.phoneNumber || "",
       type: "video",
       notes: "",
       service: "",
@@ -670,6 +681,7 @@ export default function BookingPage() {
                       ds,
                       appointments,
                       getDaySettings(ds),
+                      minNoticeDays,
                     );
                     const isToday = ds === todayStr;
                     const isSelected = ds === selectedDate;
@@ -696,7 +708,7 @@ export default function BookingPage() {
                   })}
                 </div>
 
-                <div className="px-4 pb-4 flex items-center gap-3 text-xs text-muted-foreground border-t border-border/50 pt-3">
+                <div className="px-4 pb-4 flex flex-wrap items-center gap-3 text-xs text-muted-foreground border-t border-border/50 pt-3">
                   <span className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-primary inline-block" />
                     Available
@@ -705,6 +717,12 @@ export default function BookingPage() {
                     <span className="w-2 h-2 rounded-full bg-muted-foreground/30 inline-block" />
                     Unavailable
                   </span>
+                  {minNoticeDays > 0 && (
+                    <span className="ml-auto text-[11px]">
+                      Book at least {minNoticeDays} day
+                      {minNoticeDays === 1 ? "" : "s"} ahead
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -824,7 +842,8 @@ export default function BookingPage() {
                     onChange={(e) => field("phone", e.target.value)}
                   />
                   <p className="text-[11px] text-muted-foreground mt-1.5">
-                    Add a phone number to also receive your code on WhatsApp.
+                    Add a phone number to also receive your code and reminders
+                    on WhatsApp.
                   </p>
                 </div>
                 {requiresService && (
@@ -1049,15 +1068,7 @@ export default function BookingPage() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">
-                          Platform fee (3%)
-                        </span>
-                        <span className="text-foreground">
-                          {formatMoney(paymentBreakdown.platformFee, currency)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">
-                          Paystack transaction fee (est.)
+                          Paystack transaction fee
                         </span>
                         <span className="text-foreground">
                           {formatMoney(paymentBreakdown.paystackFee, currency)}
@@ -1065,10 +1076,21 @@ export default function BookingPage() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">
-                          Paystack transfer fee (est.)
+                          Paystack transfer fee
                         </span>
                         <span className="text-foreground">
                           {formatMoney(paymentBreakdown.transferFee, currency)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">
+                          Platform net after Paystack fees
+                        </span>
+                        <span className="text-foreground">
+                          {formatMoney(
+                            calculatePlatformNet(paymentBreakdown),
+                            currency,
+                          )}
                         </span>
                       </div>
                       <div className="flex justify-between pt-2 mt-1 border-t border-border text-sm font-bold">
@@ -1083,8 +1105,9 @@ export default function BookingPage() {
                     </div>
                     <p className="text-[11px] text-muted-foreground mt-2 leading-5">
                       You receive a 6-digit code after payment. Give it to the
-                      vendor at your appointment; your vendor receives the
-                      booking amount once they verify it.
+                      vendor at your appointment; the vendor receives{" "}
+                      {formatMoney(paymentBreakdown.vendorPayout, currency)}{" "}
+                      after the 1.5% platform fee is deducted, once they verify it.
                     </p>
                   </div>
                 )}
@@ -1206,20 +1229,23 @@ export default function BookingPage() {
                         </div>
                         <div className="flex justify-between mb-1.5">
                           <span className="text-muted-foreground">
-                            Platform fee (3%)
-                          </span>
-                          <span className="text-foreground">
-                            {formatMoney(payBreakdown.platformFee, currency)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between mb-1.5">
-                          <span className="text-muted-foreground">
-                            Paystack fees (est.)
+                            Paystack fees
                           </span>
                           <span className="text-foreground">
                             {formatMoney(
                               payBreakdown.paystackFee +
                                 payBreakdown.transferFee,
+                              currency,
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex justify-between mb-1.5">
+                          <span className="text-muted-foreground">
+                            Platform net after Paystack fees
+                          </span>
+                          <span className="text-foreground">
+                            {formatMoney(
+                              calculatePlatformNet(payBreakdown),
                               currency,
                             )}
                           </span>

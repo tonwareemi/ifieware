@@ -155,6 +155,7 @@ export interface UserSettings {
   payments?: PaymentSettings;
   payout?: PayoutSettings;
   bookingMode?: BookingMode;
+  minNoticeDays?: number;
   services?: Service[];
 }
 

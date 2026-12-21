@@ -3,6 +3,7 @@ import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
 import { sendEmail } from "./email.js";
 import { buildReminderEmail } from "./emailTemplates.js";
 import { sendWhatsAppMessage } from "./whatsapp.js";
+import { resolveAppointmentPhone } from "./contacts.js";
 import { appointmentStartDate } from "./paymentFlow.js";
 
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
@@ -49,9 +50,13 @@ export async function processDueReminders(now = new Date()) {
 
     if (!notifications.reminder24h) continue;
 
-    const wantsEmail = notifications.emailReminders && !!appt.email;
+    const wantsEmail =
+      notifications.emailReminders !== false && !!String(appt.email || "").trim();
+    // WhatsApp is used automatically when a phone number is available. The
+    // setting can still explicitly disable WhatsApp notifications.
+    const phone = await resolveAppointmentPhone(appt);
     const wantsWhatsApp =
-      notifications.whatsappNotifications && !!appt.phone;
+      notifications.whatsappNotifications !== false && !!phone;
     if (!wantsEmail && !wantsWhatsApp) continue;
 
     const claimedAt = new Date();
@@ -87,7 +92,7 @@ export async function processDueReminders(now = new Date()) {
     }
 
     if (wantsWhatsApp) {
-      const whatsappResult = await sendWhatsAppMessage(claimed.phone, text);
+      const whatsappResult = await sendWhatsAppMessage(phone, text);
       if (whatsappResult.sent) {
         delivered = true;
       } else {

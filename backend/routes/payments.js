@@ -72,6 +72,13 @@ function summariseCart(items) {
   return `${items[0].name} + ${totalQuantity - items[0].quantity} more`;
 }
 
+function addDaysToDateString(dateStr, days) {
+  const date = new Date(`${dateStr}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 function sanitizeVendorAppointment(appt) {
   const obj = toPlain(appt);
   if (obj?.payment) {
@@ -222,6 +229,26 @@ paymentsRouter.post("/checkout", requireClientAuth, async (req, res) => {
   }
 
   try {
+    const settings = await getSettingsFor(userId);
+    const noticeValue = Number(settings.minNoticeDays);
+    const noticeDays = Number.isFinite(noticeValue)
+      ? Math.max(0, Math.min(365, Math.floor(noticeValue)))
+      : 2;
+    const earliestDate = addDaysToDateString(
+      new Date().toISOString().slice(0, 10),
+      noticeDays
+    );
+    if (
+      earliestDate &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(date)) &&
+      String(date) < earliestDate
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Bookings must be made at least ${noticeDays} day${noticeDays === 1 ? "" : "s"} ahead. Please choose a later date.`,
+      });
+    }
+
     const existing = await Appointment.findOne({
       userId,
       date,
@@ -234,7 +261,6 @@ paymentsRouter.post("/checkout", requireClientAuth, async (req, res) => {
         .json({ success: false, message: "Time slot not available" });
     }
 
-    const settings = await getSettingsFor(userId);
     const payConfig = sanitizePublicPayments(settings);
     const bookingMode = settings.bookingMode || "booking";
     const catalog = normalizeServices(settings.services);
@@ -263,7 +289,7 @@ paymentsRouter.post("/checkout", requireClientAuth, async (req, res) => {
       : {
           baseAmount: 0,
           platformFee: 0,
-          platformFeePercent: 0.03,
+          platformFeePercent: 0.015,
           paystackFee: 0,
           transferFee: 0,
           clientTotal: 0,
@@ -405,7 +431,10 @@ paymentsRouter.get(
             String(appt.payment.reference)
           );
           if (verified?.status === "success") {
-            await markAppointmentPaidByReference(String(appt.payment.reference));
+            await markAppointmentPaidByReference(
+              String(appt.payment.reference),
+              verified
+            );
             appt = await Appointment.findById(appt._id);
           } else if (verified?.status === "failed") {
             await markAppointmentFailedByReference(
@@ -434,7 +463,7 @@ paymentsRouter.get(
         breakdown: {
           baseAmount: p.baseAmount || 0,
           platformFee: p.platformFee || 0,
-          platformFeePercent: p.platformFeePercent ?? 0.03,
+          platformFeePercent: p.platformFeePercent ?? 0.015,
           paystackFee: p.paystackFee || 0,
           transferFee: p.transferFee || 0,
           clientTotal: p.amount || 0,
@@ -488,7 +517,8 @@ paymentsRouter.post(
 
       if (eventName === "charge.success" && data.status === "success") {
         const result = await markAppointmentPaidByReference(
-          String(data.reference || "")
+          String(data.reference || ""),
+          data
         );
         console.log(
           `Paystack charge.success for ${data.reference}: appointment ${result?.appt?.id || "not found"}`

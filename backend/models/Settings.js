@@ -28,11 +28,12 @@ export const DEFAULT_PAYOUT = {
 
 export const DEFAULT_SETTINGS = {
   bookingMode: "booking",
+  minNoticeDays: 2,
   services: [],
   notifications: {
     emailReminders: true,
     reminder24h: true,
-    whatsappNotifications: false,
+    whatsappNotifications: true,
   },
   payments: {
     enabled: false,
@@ -81,6 +82,8 @@ const settingsSchema = new mongoose.Schema(
       enum: ["meeting", "booking"],
       default: "booking",
     },
+    // Minimum number of days before an appointment that a client may book.
+    minNoticeDays: { type: Number, default: 2, min: 0, max: 365 },
     services: {
       type: [mongoose.Schema.Types.Mixed],
       default: [],
@@ -89,7 +92,7 @@ const settingsSchema = new mongoose.Schema(
     notifications: {
       emailReminders: { type: Boolean, default: true },
       reminder24h: { type: Boolean, default: true },
-      whatsappNotifications: { type: Boolean, default: false },
+      whatsappNotifications: { type: Boolean, default: true },
     },
     payments: {
       enabled: { type: Boolean, default: false },

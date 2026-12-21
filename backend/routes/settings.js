@@ -5,6 +5,21 @@ import { DEFAULT_PAYOUT } from "../models/Settings.js";
 
 const settingsRouter = express.Router();
 
+function normalizeNoticeDays(value) {
+  const days = Number(value);
+  if (!Number.isFinite(days) || !Number.isInteger(days) || days < 0 || days > 365) {
+    return null;
+  }
+  return days;
+}
+
+function noticeDaysOrDefault(value) {
+  if (value === undefined || value === null || value === "") return 2;
+  const days = Number(value);
+  if (!Number.isFinite(days)) return 2;
+  return Math.max(0, Math.min(365, Math.floor(days)));
+}
+
 settingsRouter.get("/:userId", async (req, res) => {
   const { userId } = req.params;
   try {
@@ -19,6 +34,7 @@ settingsRouter.get("/:userId", async (req, res) => {
     const plain = toPlain(settings);
     res.status(200).json({
       ...plain,
+      minNoticeDays: noticeDaysOrDefault(plain.minNoticeDays),
       services: normalizeServices(settings.services),
       payments: plain.payments
         ? {
@@ -37,8 +53,14 @@ settingsRouter.get("/:userId", async (req, res) => {
 
 settingsRouter.put("/:userId", async (req, res) => {
   const { userId } = req.params;
-  const { notifications, availability, payments, bookingMode, services } =
-    req.body || {};
+  const {
+    notifications,
+    availability,
+    payments,
+    bookingMode,
+    services,
+    minNoticeDays,
+  } = req.body || {};
   try {
     let current = await Settings.findOne({ userId });
     if (!current) {
@@ -51,6 +73,15 @@ settingsRouter.put("/:userId", async (req, res) => {
 
     if (bookingMode === "meeting" || bookingMode === "booking") {
       current.bookingMode = bookingMode;
+    }
+    if (minNoticeDays !== undefined) {
+      const days = normalizeNoticeDays(minNoticeDays);
+      if (days === null) {
+        return res.status(400).json({
+          error: "Days ahead must be a whole number between 0 and 365.",
+        });
+      }
+      current.minNoticeDays = days;
     }
     if (Array.isArray(services)) {
       current.services = normalizeServices(services);
@@ -90,6 +121,7 @@ settingsRouter.put("/:userId", async (req, res) => {
     const plain = toPlain(current);
     res.status(200).json({
       ...plain,
+      minNoticeDays: noticeDaysOrDefault(plain.minNoticeDays),
       services: normalizeServices(current.services),
       payments: plain.payments
         ? {

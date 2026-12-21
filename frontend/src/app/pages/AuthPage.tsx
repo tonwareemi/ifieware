@@ -14,6 +14,7 @@ import {
 } from "../components2/ui/tabs";
 import {
   createUserWithEmailAndPassword,
+  onAuthStateChanged,
   updateProfile,
   signInWithEmailAndPassword,
   signOut,
@@ -21,6 +22,7 @@ import {
 import auth from "../../firebase.ts";
 import { BrandMark, Wordmark } from "../components/Brand";
 import { API } from "../lib/api";
+import { adminApi } from "../lib/adminAuth";
 import {
   getGoogleAuthErrorMessage,
   signInUserWithGoogle,
@@ -106,6 +108,28 @@ export default function AuthForm() {
   const [googlePendingIsNew, setGooglePendingIsNew] = useState(false);
   const [googlePhoneNumber, setGooglePhoneNumber] = useState("");
   const [savingGooglePhone, setSavingGooglePhone] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!active) return;
+      if (!firebaseUser) {
+        setIsAdmin(false);
+        return;
+      }
+      try {
+        await adminApi("/me");
+        if (active) setIsAdmin(true);
+      } catch {
+        if (active) setIsAdmin(false);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const user = localStorage.getItem("userScheduly");
@@ -373,12 +397,22 @@ export default function AuthForm() {
               </span>
               <Wordmark className="text-base text-foreground" />
             </Link>
-            <Link
-              to="/"
-              className="ml-auto inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Back to home <span aria-hidden="true">↗</span>
-            </Link>
+            <div className="ml-auto flex items-center gap-5">
+              {isAdmin && (
+                <Link
+                  to="/admin"
+                  className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Admin console
+                </Link>
+              )}
+              <Link
+                to="/"
+                className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Back to home <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-1 items-center justify-center py-10 lg:py-14">

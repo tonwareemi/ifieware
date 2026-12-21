@@ -61,6 +61,10 @@ import { ToastContainer } from "../components/ToastContainer";
 import LegacyRedirect from "../App";
 import { API } from "../lib/api";
 import { normalizeServiceList } from "../lib/utils";
+import {
+  DEFAULT_MIN_NOTICE_DAYS,
+  normalizeMinNoticeDays,
+} from "../lib/constants";
 import { addDays, fmt, formatTime, getWeekDays, today } from "../lib/calendar";
 import {
   HOURS,
@@ -156,6 +160,7 @@ function AdminApp({
     string,
     DayAvailability
   > | null>(null);
+  const [noticeDraft, setNoticeDraft] = useState(DEFAULT_MIN_NOTICE_DAYS);
   const [serviceDraft, setServiceDraft] = useState<Service[]>([]);
   const [newService, setNewService] = useState("");
   const [newServicePrice, setNewServicePrice] = useState("");
@@ -167,6 +172,7 @@ function AdminApp({
       const data = await res.json();
       setSettings(data);
       setAvailDraft(data.availability);
+      setNoticeDraft(normalizeMinNoticeDays(data.minNoticeDays));
     } catch (e) {
       console.error("Error fetching settings:", e);
     }
@@ -179,6 +185,12 @@ function AdminApp({
   useEffect(() => {
     if (settings?.availability) setAvailDraft(settings.availability);
   }, [settings?.availability]);
+
+  useEffect(() => {
+    if (settings) {
+      setNoticeDraft(normalizeMinNoticeDays(settings.minNoticeDays));
+    }
+  }, [settings?.minNoticeDays]);
 
   // Keep an open appointment detail in sync with refreshed/cancelled data.
   useEffect(() => {
@@ -225,15 +237,22 @@ function AdminApp({
       const res = await fetch(API(`/settings/${user.id}`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ availability: availDraft }),
+        body: JSON.stringify({
+          availability: availDraft,
+          minNoticeDays: normalizeMinNoticeDays(noticeDraft),
+        }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save availability");
+      }
       setSettings(await res.json());
       pushToast("Availability saved", "success");
     } catch (e) {
       console.error("Error saving availability:", e);
       pushToast("Failed to save availability", "error");
     }
-  }, [user?.id, availDraft, pushToast]);
+  }, [user?.id, availDraft, noticeDraft, pushToast]);
 
   const updateSettings = useCallback(
     async (patch: Partial<UserSettings>) => {
@@ -1234,9 +1253,12 @@ function AdminApp({
                     </h2>
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() =>
-                          setAvailDraft(settings?.availability || null)
-                        }
+                        onClick={() => {
+                          setAvailDraft(settings?.availability || null);
+                          setNoticeDraft(
+                            normalizeMinNoticeDays(settings?.minNoticeDays),
+                          );
+                        }}
                         className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:bg-secondary transition-colors"
                       >
                         Reset
@@ -1247,6 +1269,39 @@ function AdminApp({
                       >
                         Save
                       </button>
+                    </div>
+                  </div>
+                  <div className="mb-4 rounded-xl border border-border bg-secondary/30 p-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-foreground">
+                          Days ahead required
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 leading-5">
+                          Clients must book at least this many days in advance
+                          so you can plan ahead. Default is 2 days; set 0 to
+                          allow same-day bookings.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <input
+                          type="number"
+                          min={0}
+                          max={365}
+                          step={1}
+                          value={noticeDraft}
+                          onChange={(e) =>
+                            setNoticeDraft(
+                              normalizeMinNoticeDays(e.target.value, 0),
+                            )
+                          }
+                          aria-label="Minimum days ahead required for bookings"
+                          className="w-20 px-2 py-1.5 rounded-lg border border-border bg-input-background text-foreground text-sm font-semibold text-center focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          day{noticeDraft === 1 ? "" : "s"}
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <div className="space-y-3">

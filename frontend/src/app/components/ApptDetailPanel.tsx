@@ -18,6 +18,7 @@ import { TypeBadge } from "./TypeBadge";
 import { formatMoney } from "../lib/utils";
 import { API } from "../lib/api";
 import { formatTime } from "../lib/calendar";
+import { calculatePlatformNet } from "../lib/fees";
 
 const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
   not_required: "No payment required",
@@ -313,10 +314,10 @@ export function ApptDetailPanel({
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">
-                      Platform fee (3%)
+                      Platform fee (1.5%, deducted from payout)
                     </span>
                     <span className="text-foreground">
-                      {formatMoney(payment.platformFee || 0, currency)}
+                      − {formatMoney(payment.platformFee || 0, currency)}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -333,6 +334,14 @@ export function ApptDetailPanel({
                     </span>
                     <span className="text-foreground">
                       {formatMoney(payment.transferFee || 0, currency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">
+                      Platform net after Paystack fees
+                    </span>
+                    <span className="text-foreground">
+                      {formatMoney(calculatePlatformNet(payment), currency)}
                     </span>
                   </div>
                   <div className="flex justify-between pt-1.5 border-t border-border/60 font-semibold text-sm">

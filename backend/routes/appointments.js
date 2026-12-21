@@ -4,6 +4,7 @@ import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
 import { sendEmail } from "../services/email.js";
 import { buildReminderEmail } from "../services/emailTemplates.js";
 import { sendWhatsAppMessage } from "../services/whatsapp.js";
+import { resolveAppointmentPhone } from "../services/contacts.js";
 import { toPlain, toPlainArray, sanitizeVendorAppointment, sanitizeVendorAppointments } from "../utils.js";
 import {
   appointmentStartDate,
@@ -232,24 +233,25 @@ apptRouter.post("/:userId/:apptId/remind", async (req, res) => {
 
     const results = {};
 
-    if (notifications.emailReminders) {
+    if (notifications.emailReminders !== false && String(appt.email || "").trim()) {
       results.email = await sendEmail({ to: appt.email, subject, text, html });
     } else {
       results.email = { sent: false, skipped: "email reminders disabled in settings" };
     }
 
-    if (notifications.whatsappNotifications) {
-      if (appt.phone) {
-        results.whatsapp = await sendWhatsAppMessage(appt.phone, text);
+    const phone = await resolveAppointmentPhone(appt);
+    if (notifications.whatsappNotifications !== false) {
+      if (phone) {
+        results.whatsapp = await sendWhatsAppMessage(phone, text);
       } else {
-        results.whatsapp = { sent: false, error: "No phone number on this appointment" };
+        results.whatsapp = { sent: false, skipped: "no phone number provided" };
       }
     } else {
       results.whatsapp = { sent: false, skipped: "whatsapp notifications disabled in settings" };
     }
 
-    if (results.email?.sent) {
-      // Avoid sending the automatic 24-hour email right after a manual one.
+    if (results.email?.sent || results.whatsapp?.sent) {
+      // Avoid sending the automatic 24-hour reminder right after a manual one.
       const start = appointmentStartDate(appt);
       const now = Date.now();
       if (
@@ -266,7 +268,7 @@ apptRouter.post("/:userId/:apptId/remind", async (req, res) => {
 
     const channels = [];
     if (results.email?.sent) channels.push(`email to ${appt.email}`);
-    if (results.whatsapp?.sent) channels.push(`WhatsApp to ${appt.phone}`);
+    if (results.whatsapp?.sent) channels.push(`WhatsApp to ${phone}`);
     const success = channels.length > 0;
     let message;
     if (success) {

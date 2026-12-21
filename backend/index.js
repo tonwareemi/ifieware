@@ -7,6 +7,7 @@ import apptRouter from "./routes/appointments.js";
 import settingsRouter from "./routes/settings.js";
 import paymentsRouter from "./routes/payments.js";
 import clientsRouter from "./routes/clients.js";
+import adminRouter from "./routes/admin.js";
 import { processExpiredAppointments } from "./services/paymentFlow.js";
 import { processDueReminders } from "./services/reminders.js";
 import Settings from "./models/Settings.js";
@@ -60,6 +61,7 @@ app.use("/api/appointments", apptRouter);
 app.use("/api/settings", settingsRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/clients", clientsRouter);
+app.use("/api/admin", adminRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("Unhandled error:", err);
