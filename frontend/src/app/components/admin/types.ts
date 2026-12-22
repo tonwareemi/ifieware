@@ -65,6 +65,7 @@ export interface AdminPayment {
     payoutFailureReason: string | null;
     refundStatus: string;
     refundReference: string | null;
+    refundAmount: number;
     refundedAt: string | null;
     refundFailureReason: string | null;
     codeIssuedAt: string | null;

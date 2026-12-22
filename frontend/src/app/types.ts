@@ -36,6 +36,7 @@ export interface AppointmentPayment {
   platformFeePercent?: number;
   paystackFee?: number;
   transferFee?: number;
+  refundAmount?: number;
   vendorPayout?: number;
   reference?: string | null;
   checkoutUrl?: string | null;

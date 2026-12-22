@@ -645,11 +645,14 @@ function AdminApp({
             <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary" />
           </button>
 
-          {/* Booking link — hidden on mobile */}
+          {/* Booking link */}
           <button
             onClick={copyBookingLink}
             title="Copy client booking link"
-            className={`hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-all ${linkCopied ? "border-[#cfdcc0] bg-[#edf3e4] text-[#4d6b3f]" : "border-border text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
+            aria-label={
+              linkCopied ? "Booking link copied" : "Copy client booking link"
+            }
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border text-xs font-semibold transition-all flex-shrink-0 ${linkCopied ? "border-[#cfdcc0] bg-[#edf3e4] text-[#4d6b3f]" : "border-border text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
           >
             {linkCopied ? (
               <Check className="w-3.5 h-3.5" />

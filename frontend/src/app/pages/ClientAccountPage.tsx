@@ -31,6 +31,15 @@ import { formatMoney } from "../lib/utils";
 import { formatTime } from "../lib/calendar";
 import { calculatePlatformNet } from "../lib/fees";
 
+function refundAmountFor(payment: ClientAppointment["payment"]) {
+  const stored = Number(payment?.refundAmount) || 0;
+  if (stored > 0) return stored;
+  return Math.max(
+    0,
+    (Number(payment?.amount) || 0) - (Number(payment?.transferFee) || 0),
+  );
+}
+
 function paymentStatusLabel(appt: ClientAppointment) {
   if (appt.status === "cancelled") {
     if (appt.payment?.status === "refunded") return "Refunded";
@@ -603,7 +612,7 @@ export default function ClientAccountPage() {
             <p className="text-sm text-muted-foreground mt-2 leading-6">
               {cancelTarget.payment?.status === "paid"
                 ? `Your verification code will stop working and a refund of ${formatMoney(
-                    cancelTarget.payment.amount || 0,
+                    refundAmountFor(cancelTarget.payment),
                     cancelTarget.payment.currency || "NGN",
                   )} will be initiated with Paystack. No vendor payout will be sent.`
                 : "The appointment will be cancelled and the time slot released. No payment was taken."}

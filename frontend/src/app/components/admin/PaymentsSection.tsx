@@ -88,11 +88,15 @@ function PaymentDetail({
   const payoutMeta = payoutStatusMeta(p.payoutStatus);
   const refundMeta = refundStatusMeta(p.refundStatus);
   const refunded = ["pending", "processed"].includes(p.refundStatus);
+  const refundAmount =
+    p.refundAmount > 0
+      ? p.refundAmount
+      : Math.max(0, (p.amount || 0) - (p.transferFee || 0));
   const canRefund =
     p.status === "paid" &&
     !refunded &&
     !!p.reference &&
-    p.amount > 0;
+    refundAmount > 0;
   const canRetryPayout =
     p.status === "paid" && p.payoutStatus === "failed";
 
@@ -251,9 +255,10 @@ function PaymentDetail({
                 <CreditCard className="h-4 w-4 text-primary" /> Admin payment actions
               </h3>
               <p className="mt-1 max-w-xl text-[11px] leading-5 text-muted-foreground">
-                Refunds are sent through Paystack for the full collected amount.
-                Payout retries re-initiate the vendor transfer after a failed
-                payout. Actions are processed immediately and cannot be undone here.
+                Refunds are sent through Paystack for the collected amount
+                excluding the Paystack transfer fee. Payout retries re-initiate
+                the vendor transfer after a failed payout. Actions are processed
+                immediately and cannot be undone here.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -292,7 +297,7 @@ function PaymentDetail({
                   <div className="flex items-start gap-2.5 text-xs leading-5 text-foreground">
                     <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#b4553f]" />
                     <span>
-                      Refund <strong>{money(p.amount, p.currency)}</strong> to{" "}
+                      Refund <strong>{money(refundAmount, p.currency)}</strong> to{" "}
                       <strong>{record.client}</strong>? The appointment will be cancelled
                       and the Paystack refund webhook will finalize the status.
                     </span>
