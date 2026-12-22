@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Link,
   useNavigate,
@@ -33,6 +33,12 @@ import {
   CheckCircle2,
   Loader2,
   User,
+  HelpCircle,
+  CheckCheck,
+  BellRing,
+  Sparkles,
+  Link2,
+  CalendarDays,
 } from "lucide-react";
 import type {
   Appointment,
@@ -58,6 +64,7 @@ import { UpcomingPanel } from "../components/UpcomingPanel";
 import { StatsBar } from "../components/StatsBar";
 import { ApptDetailPanel } from "../components/ApptDetailPanel";
 import { ToastContainer } from "../components/ToastContainer";
+import { AppTour, type TourStep } from "../components/AppTour";
 import LegacyRedirect from "../App";
 import { API } from "../lib/api";
 import { normalizeServiceList } from "../lib/utils";
@@ -71,6 +78,16 @@ import {
   MONTH_NAMES,
   SAMPLE_APPOINTMENTS,
 } from "../data/sampleAppointments";
+
+type NotificationKind = "today" | "reminder" | "upcoming" | "payment";
+
+interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  description: string;
+  appointmentId?: string;
+}
 
 export default function DashboardPage() {
   const [searchParams] = useSearchParams();
@@ -155,6 +172,24 @@ function AdminApp({
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(
+    () => {
+      if (!user?.id) return [];
+      try {
+        const saved = localStorage.getItem(
+          `ifieware-notifications-read-${user.id}`,
+        );
+        const parsed = saved ? JSON.parse(saved) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    },
+  );
+  const [tourOpen, setTourOpen] = useState(false);
+  const notificationButtonRef = useRef<HTMLButtonElement>(null);
+  const notificationPanelRef = useRef<HTMLDivElement>(null);
 
   const [availDraft, setAvailDraft] = useState<Record<
     string,
@@ -510,6 +545,238 @@ function AdminApp({
       a.client.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
+  const notifications = useMemo<AppNotification[]>(() => {
+    const items: AppNotification[] = [];
+    const seen = new Set<string>();
+    const todayStr = fmt(today);
+    const tomorrowStr = fmt(addDays(today, 1));
+    const nextWeekStr = fmt(addDays(today, 7));
+
+    const add = (item: AppNotification) => {
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      items.push(item);
+    };
+
+    const scheduled = [...appointments]
+      .filter((a) => a.status !== "cancelled")
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+
+    for (const appt of scheduled) {
+      const when = `${formatTime(appt.time)} · ${appt.duration} min`;
+      if (appt.date === todayStr) {
+        add({
+          id: `today-${appt.id}`,
+          kind: "today",
+          title: `Today: ${appt.title}`,
+          description: `${appt.client} at ${when}`,
+          appointmentId: appt.id,
+        });
+      } else if (appt.date === tomorrowStr) {
+        add({
+          id: `tomorrow-${appt.id}`,
+          kind: "reminder",
+          title: `Tomorrow: ${appt.title}`,
+          description: `${appt.client} at ${when}`,
+          appointmentId: appt.id,
+        });
+      } else if (appt.date > todayStr && appt.date <= nextWeekStr) {
+        add({
+          id: `upcoming-${appt.id}`,
+          kind: "upcoming",
+          title: `Upcoming: ${appt.title}`,
+          description: `${appt.client} · ${new Date(
+            appt.date + "T00:00:00",
+          ).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          })} at ${when}`,
+          appointmentId: appt.id,
+        });
+      }
+
+      if (
+        appt.payment?.status === "paid" &&
+        !appt.payment.codeRedeemedAt &&
+        appt.date <= todayStr
+      ) {
+        add({
+          id: `verify-${appt.id}`,
+          kind: "payment",
+          title: "Verify client code",
+          description: `Confirm ${appt.client}'s code to release your payout for ${appt.title}.`,
+          appointmentId: appt.id,
+        });
+      }
+    }
+
+    return items.slice(0, 10);
+  }, [appointments]);
+
+  const unreadCount = notifications.filter(
+    (item) => !readNotificationIds.includes(item.id),
+  ).length;
+
+  const markNotificationsRead = useCallback(
+    (ids: string[]) => {
+      setReadNotificationIds((prev) => {
+        const next = Array.from(new Set([...prev, ...ids])).slice(-200);
+        if (user?.id) {
+          try {
+            localStorage.setItem(
+              `ifieware-notifications-read-${user.id}`,
+              JSON.stringify(next),
+            );
+          } catch {
+            /* storage unavailable */
+          }
+        }
+        return next;
+      });
+    },
+    [user?.id],
+  );
+
+  const openNotification = useCallback(
+    (notification: AppNotification) => {
+      markNotificationsRead([notification.id]);
+      setNotificationsOpen(false);
+      if (!notification.appointmentId) return;
+      const appt = appointments.find(
+        (item) => item.id === notification.appointmentId,
+      );
+      if (appt) setViewingAppt(appt);
+    },
+    [appointments, markNotificationsRead],
+  );
+
+  const toggleNotificationSetting = useCallback(
+    async (
+      key: keyof NotificationSettings,
+      label: string,
+      enabled: boolean,
+    ) => {
+      const saved = await updateSettings({
+        notifications: { [key]: !enabled } as NotificationSettings,
+      });
+      pushToast(
+        saved
+          ? `${label} ${enabled ? "disabled" : "enabled"}`
+          : `Could not update ${label.toLowerCase()}`,
+        saved ? "success" : "error",
+      );
+    },
+    [updateSettings, pushToast],
+  );
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (notificationPanelRef.current?.contains(target)) return;
+      if (notificationButtonRef.current?.contains(target)) return;
+      setNotificationsOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setNotificationsOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [notificationsOpen]);
+
+  const tourStorageKey = `ifieware-tour-seen-${user?.id || "guest"}`;
+
+  useEffect(() => {
+    if (!user?.id) return;
+    try {
+      if (localStorage.getItem(tourStorageKey)) return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => setTourOpen(true), 650);
+    return () => window.clearTimeout(timer);
+  }, [tourStorageKey, user?.id]);
+
+  const closeTour = useCallback(() => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem(tourStorageKey, "1");
+    } catch {
+      /* storage unavailable */
+    }
+  }, [tourStorageKey]);
+
+  const tourSteps = useMemo<TourStep[]>(
+    () => [
+      {
+        title: "Welcome to ifieware",
+        description:
+          "Your bookings, availability, clients and payments live in one calm workspace. Here's a quick look around.",
+        icon: <Sparkles className="h-5 w-5" />,
+      },
+      {
+        title: "Your dashboard",
+        description:
+          "The Dashboard gives you a snapshot of key stats and your upcoming appointments at a glance.",
+        icon: <BarChart2 className="h-5 w-5" />,
+        target: "overview",
+      },
+      {
+        title: "Plan on your calendar",
+        description:
+          "Use the Calendar to see bookings by month, week or day. Click any day or time slot to create an appointment.",
+        icon: <Calendar className="h-5 w-5" />,
+        target: "calendar",
+      },
+      {
+        title: "Track appointments",
+        description:
+          "All Appointments lists every booking. Open one to edit it, send a reminder or verify a client's code to release your payout.",
+        icon: <CalendarCheck className="h-5 w-5" />,
+        target: "appointments",
+      },
+      {
+        title: "Know your clients",
+        description:
+          "Clients collects everyone who has booked with you, along with their sessions and contact details.",
+        icon: <Users className="h-5 w-5" />,
+        target: "clients",
+      },
+      {
+        title: "Share your booking link",
+        description:
+          "Copy your Booking Link and share it with clients. They pick a free time, choose services and pay on your page.",
+        icon: <Link2 className="h-5 w-5" />,
+        target: "booking-link",
+      },
+      {
+        title: "Stay on top of notifications",
+        description:
+          "The bell shows alerts for today's and upcoming appointments. Manage email, reminder and WhatsApp notifications in Settings.",
+        icon: <BellRing className="h-5 w-5" />,
+        target: "notifications",
+      },
+      {
+        title: "Make it yours",
+        description:
+          "Choose your booking mode, services, working hours, payments, payout details and notifications in Settings.",
+        icon: <Settings className="h-5 w-5" />,
+        target: "settings",
+      },
+      {
+        title: "You're all set",
+        description:
+          "Start by sharing your booking link or adding an appointment. You can reopen this tour anytime from the help button.",
+        icon: <Sparkles className="h-5 w-5" />,
+      },
+    ],
+    [],
+  );
+
   const headerLabel = () => {
     if (view === "month")
       return `${MONTH_NAMES[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
@@ -581,6 +848,7 @@ function AdminApp({
               <Link
                 key={id}
                 to={`/dashboard/${id}`}
+                data-tour={id}
                 onClick={() => setSidebarOpen(false)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   section === id
@@ -594,6 +862,20 @@ function AdminApp({
                 </span>
               </Link>
             ))}
+            <div className="pt-2 mt-2 border-t border-border/60">
+              <button
+                type="button"
+                data-tour="help"
+                onClick={() => setTourOpen(true)}
+                title="Take a tour"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground transition-colors"
+              >
+                <HelpCircle className="w-4 h-4 flex-shrink-0" />
+                <span className={sidebarOpen ? "block" : "hidden md:hidden"}>
+                  Take a tour
+                </span>
+              </button>
+            </div>
           </div>
         </nav>
 
@@ -640,14 +922,43 @@ function AdminApp({
 
           <div className="flex-1" />
 
-          <button className="relative p-2 rounded-lg hover:bg-muted text-muted-foreground transition-colors flex-shrink-0">
+          <button
+            ref={notificationButtonRef}
+            type="button"
+            onClick={() => setNotificationsOpen((open) => !open)}
+            aria-label={
+              unreadCount > 0
+                ? `Notifications (${unreadCount} unread)`
+                : "Notifications"
+            }
+            aria-expanded={notificationsOpen}
+            aria-haspopup="dialog"
+            data-tour="notifications"
+            className="relative p-2 rounded-lg hover:bg-muted text-muted-foreground transition-colors flex-shrink-0"
+          >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-primary-foreground text-[9px] font-bold flex items-center justify-center">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTourOpen(true)}
+            title="Take a tour"
+            aria-label="Take a tour"
+            data-tour="help"
+            className="p-2 rounded-lg hover:bg-muted text-muted-foreground transition-colors flex-shrink-0"
+          >
+            <HelpCircle className="w-4 h-4" />
           </button>
 
           {/* Booking link */}
           <button
             onClick={copyBookingLink}
+            data-tour="booking-link"
             title="Copy client booking link"
             aria-label={
               linkCopied ? "Booking link copied" : "Copy client booking link"
@@ -676,19 +987,6 @@ function AdminApp({
             <span className="hidden sm:inline">New</span>
           </button>
         </header>
-
-        {/* Mobile search bar */}
-        <div className="sm:hidden px-3 pt-3 pb-0">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
-              className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-border bg-card focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition placeholder:text-muted-foreground"
-              placeholder="Search appointments…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
 
         {/* Content */}
         <div className="flex-1 overflow-auto p-3 sm:p-6 pb-20 md:pb-6">
@@ -1209,10 +1507,16 @@ function AdminApp({
                             </div>
                           </div>
                           <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            aria-label={`${item.label} ${enabled ? "on" : "off"}`}
                             onClick={() =>
-                              updateSettings({
-                                notifications: { [item.key]: !enabled } as any,
-                              })
+                              toggleNotificationSetting(
+                                item.key as keyof NotificationSettings,
+                                item.label,
+                                enabled,
+                              )
                             }
                             className={`w-10 h-5 rounded-full transition-colors cursor-pointer ${enabled ? "bg-primary" : "bg-switch-background"}`}
                           >
@@ -1457,6 +1761,110 @@ function AdminApp({
         />
       )}
 
+      {notificationsOpen && (
+        <div
+          ref={notificationPanelRef}
+          role="dialog"
+          aria-label="Notifications"
+          className="fixed top-[60px] sm:top-[68px] right-3 sm:right-6 z-50 w-[min(360px,calc(100vw-1.5rem))] bg-card rounded-2xl border border-border shadow-2xl overflow-hidden"
+          style={{ fontFamily: "'DM Sans', sans-serif" }}
+        >
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
+            <div className="flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-primary" />
+              <span className="text-sm font-semibold text-foreground">
+                Notifications
+              </span>
+              {unreadCount > 0 && (
+                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  {unreadCount} new
+                </span>
+              )}
+            </div>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  markNotificationsRead(notifications.map((item) => item.id))
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                Mark all read
+              </button>
+            )}
+          </div>
+          <div className="max-h-[min(420px,60vh)] overflow-y-auto divide-y divide-border/60">
+            {notifications.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <Bell className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
+                <div className="text-sm font-medium text-foreground">
+                  You're all caught up
+                </div>
+                <div className="text-xs text-muted-foreground mt-1">
+                  New booking alerts and reminders will appear here.
+                </div>
+              </div>
+            ) : (
+              notifications.map((notification) => {
+                const unread = !readNotificationIds.includes(notification.id);
+                const Icon =
+                  notification.kind === "today"
+                    ? CalendarCheck
+                    : notification.kind === "payment"
+                      ? CheckCircle2
+                      : notification.kind === "reminder"
+                        ? BellRing
+                        : CalendarDays;
+                const tone =
+                  notification.kind === "today"
+                    ? "bg-[#edf3e4] text-[#4d6b3f]"
+                    : notification.kind === "payment"
+                      ? "bg-[#f7ecdc] text-[#a9743d]"
+                      : "bg-secondary text-primary";
+                return (
+                  <button
+                    key={notification.id}
+                    type="button"
+                    onClick={() => openNotification(notification)}
+                    className={`w-full text-left flex items-start gap-3 px-4 py-3 transition-colors hover:bg-secondary/30 ${
+                      unread ? "bg-secondary/20" : ""
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${tone}`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <span className="flex-1 min-w-0 block">
+                      <span className="flex items-start justify-between gap-2">
+                        <span
+                          className={`block text-xs ${
+                            unread
+                              ? "font-semibold text-foreground"
+                              : "font-medium text-foreground/80"
+                          }`}
+                        >
+                          {notification.title}
+                        </span>
+                        {unread && (
+                          <span className="mt-1 h-2 w-2 rounded-full bg-primary flex-shrink-0" />
+                        )}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] leading-5 text-muted-foreground">
+                        {notification.description}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {tourOpen && <AppTour steps={tourSteps} onClose={closeTour} />}
+
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
       {/* Mobile bottom nav */}
@@ -1465,6 +1873,7 @@ function AdminApp({
           <Link
             key={id}
             to={`/dashboard/${id}`}
+            data-tour={id}
             className={`flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-medium transition-colors ${
               section === id ? "text-primary" : "text-muted-foreground"
             }`}

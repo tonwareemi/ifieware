@@ -9,6 +9,7 @@ import BookingPage from "./app/pages/BookingPage.tsx";
 import ClientAccountPage from "./app/pages/ClientAccountPage.tsx";
 import AdminPage from "./app/pages/AdminPage.tsx";
 import LegacyRedirect from "./app/App.tsx";
+import { WhatsAppChatButton } from "./app/components/WhatsAppChatButton.tsx";
 import "./styles/index.css";
 
 const router = createBrowserRouter([
@@ -54,5 +55,6 @@ createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <RouterProvider router={router} />
     <Toaster position="top-right" richColors closeButton />
+    <WhatsAppChatButton />
   </React.StrictMode>,
 );
