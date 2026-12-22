@@ -471,6 +471,7 @@ paymentsRouter.get(
         },
         payoutStatus: p.payoutStatus || "not_started",
         refundStatus: p.refundStatus || "none",
+        refundAmount: p.refundAmount || 0,
         code:
           isOwner && p.codeEncrypted ? decryptCode(p.codeEncrypted) : null,
         codeIssuedAt: p.codeIssuedAt || null,

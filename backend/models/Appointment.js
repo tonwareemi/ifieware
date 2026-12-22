@@ -55,6 +55,7 @@ const paymentSchema = new mongoose.Schema(
       default: "none",
     },
     refundReference: { type: String, default: null },
+    refundAmount: { type: Number, default: 0 },
     refundedAt: { type: Date, default: null },
     refundFailureReason: { type: String, default: null },
     codeHash: { type: String, default: null },

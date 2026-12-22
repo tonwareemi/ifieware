@@ -9,6 +9,7 @@ import Settings, {
 import User from "../models/User.js";
 import { requireAdminAuth } from "../middleware/adminAuth.js";
 import {
+  calculateRefundAmount,
   getSettingsFor,
   refundAppointment,
   retryAppointmentPayout,
@@ -116,6 +117,19 @@ const REFUNDED_EXPR = {
   ],
 };
 
+// The Paystack transfer fee is not returned to the client on a refund.
+const REFUND_AMOUNT_EXPR = {
+  $max: [
+    0,
+    {
+      $subtract: [
+        { $ifNull: ["$payment.amount", 0] },
+        { $ifNull: ["$payment.transferFee", 0] },
+      ],
+    },
+  ],
+};
+
 const EFFECTIVE_PAID_EXPR = {
   $and: [
     { $in: ["$payment.status", PAID_STATUSES] },
@@ -199,7 +213,7 @@ function summaryPipeline(match) {
           $sum: {
             $cond: [
               { $and: ["$_charged", "$_refunded"] },
-              { $ifNull: ["$payment.amount", 0] },
+              REFUND_AMOUNT_EXPR,
               0,
             ],
           },
@@ -399,11 +413,7 @@ async function getSeries(from, to, granularity) {
         grossCollected: { $sum: { $ifNull: ["$payment.amount", 0] } },
         refundedAmount: {
           $sum: {
-            $cond: [
-              "$_refunded",
-              { $ifNull: ["$payment.amount", 0] },
-              0,
-            ],
+            $cond: ["$_refunded", REFUND_AMOUNT_EXPR, 0],
           },
         },
         platformFees: {
@@ -511,6 +521,7 @@ function serializeAdminPayment(appt, vendor) {
       payoutFailureReason: p.payoutFailureReason || null,
       refundStatus: p.refundStatus || "none",
       refundReference: p.refundReference || null,
+      refundAmount: round2(p.refundAmount),
       refundedAt: p.refundedAt || null,
       refundFailureReason: p.refundFailureReason || null,
       codeIssuedAt: p.codeIssuedAt || null,
@@ -642,11 +653,7 @@ adminRouter.get("/overview", async (req, res) => {
             },
             refundedAmount: {
               $sum: {
-                $cond: [
-                  "$_refunded",
-                  { $ifNull: ["$payment.amount", 0] },
-                  0,
-                ],
+                $cond: ["$_refunded", REFUND_AMOUNT_EXPR, 0],
               },
             },
             paidCount: { $sum: { $cond: [EFFECTIVE_PAID_EXPR, 1, 0] } },
@@ -1370,7 +1377,7 @@ adminRouter.post("/payments/:recordId/refund", async (req, res) => {
     if (p.refundStatus === "pending" || p.refundStatus === "processed") {
       return res.status(409).json({ error: "A refund has already been initiated." });
     }
-    if (!p.reference || !(Number(p.amount) > 0)) {
+    if (!p.reference || !(calculateRefundAmount(p) > 0)) {
       return res.status(400).json({
         error: "This payment has no refundable Paystack transaction.",
       });

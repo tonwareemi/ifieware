@@ -663,7 +663,21 @@ export async function handleTransferWebhook(data, eventName) {
 
 // ─── Refunds ─────────────────────────────────────────────────────────────────
 
-export async function refundAppointment(appt, reason = "Booking refund") {
+// The Paystack transfer fee is charged to move the vendor's payout, so it is
+// not returned to the client when a payment is refunded. Refund the rest of
+// what the client paid (booking amount + Paystack transaction fee).
+export function calculateRefundAmount(payment = {}) {
+  const amount = round2(payment.amount);
+  if (amount <= 0) return 0;
+  const transferFee = Math.max(0, round2(payment.transferFee));
+  return Math.max(0, round2(amount - transferFee));
+}
+
+export async function refundAppointment(
+  appt,
+  reason = "Booking refund",
+  { notify = notifyVendor } = {}
+) {
   const p = appt.payment || {};
   if (p.refundStatus === "pending" || p.refundStatus === "processed") {
     return { appt, alreadyRefunded: true };
@@ -675,7 +689,7 @@ export async function refundAppointment(appt, reason = "Booking refund") {
   if (!secretKey) {
     throw new Error("Paystack is not configured on the server.");
   }
-  const amount = Number(p.amount || 0);
+  const amount = calculateRefundAmount(p);
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error("Invalid refund amount.");
   }
@@ -694,6 +708,7 @@ export async function refundAppointment(appt, reason = "Booking refund") {
         ? String(refund.id)
         : String(refund?.reference || p.reference);
     p.refundStatus = processed ? "processed" : "pending";
+    p.refundAmount = amount;
     p.refundFailureReason = null;
     if (processed) {
       p.status = "refunded";
@@ -703,7 +718,7 @@ export async function refundAppointment(appt, reason = "Booking refund") {
     }
     appt.status = "cancelled";
     await appt.save();
-    await notifyVendor(
+    await notify(
       appt,
       "Appointment cancelled & refund initiated",
       `Appointment "${appt.title}" with ${appt.client} on ${appt.date} at ${appt.time} was cancelled. Reason: ${reason}. A refund of ${p.currency || "NGN"} ${amount.toFixed(2)} has been initiated for the client.`
@@ -711,6 +726,7 @@ export async function refundAppointment(appt, reason = "Booking refund") {
     return { appt, refund };
   } catch (error) {
     p.refundStatus = "failed";
+    p.refundAmount = 0;
     p.refundFailureReason = error.message;
     // Keep the appointment cancelled and the payment marked paid so the
     // refund can be retried from the client account or the expiry sweep.
@@ -739,6 +755,14 @@ export async function handleRefundWebhook(data, eventName) {
   if (eventName === "refund.processed" || status === "processed" || status === "success") {
     appt.payment.refundStatus = "processed";
     appt.payment.status = "refunded";
+    const webhookAmount = Number(data?.amount);
+    if (
+      !(Number(appt.payment.refundAmount) > 0) &&
+      Number.isFinite(webhookAmount) &&
+      webhookAmount > 0
+    ) {
+      appt.payment.refundAmount = round2(webhookAmount / 100);
+    }
     appt.payment.refundedAt = new Date();
     appt.payment.refundFailureReason = null;
     appt.status = "cancelled";
