@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./env.js";
 import app from "./app.js";
 import { connectDatabase } from "./db.js";
 import {
@@ -7,8 +7,19 @@ import {
 } from "./services/whatsapp.js";
 import { handleIncomingBaileysMessages } from "./services/whatsappInbound.js";
 import { startReminderScheduler } from "./services/reminders.js";
+import { getCareNotifyNumber } from "./services/whatsappAssistant.js";
 
 await connectDatabase();
+const careNotifyNumber = getCareNotifyNumber();
+if (careNotifyNumber) {
+  console.log(
+    `WhatsApp team escalations will be sent to ***${careNotifyNumber.slice(-4)}`
+  );
+} else {
+  console.warn(
+    "WHATSAPP_CARE_NOTIFY_NUMBER is not configured or invalid on the WhatsApp service; team escalations will NOT be sent."
+  );
+}
 setIncomingMessageHandler(handleIncomingBaileysMessages);
 
 const PORT = process.env.PORT || 4000;

@@ -8,10 +8,12 @@ test("whatsapp service routes require the configured service token", async () =>
   const originalVercel = process.env.VERCEL;
   const originalRender = process.env.RENDER;
   const originalStorage = process.env.WHATSAPP_AUTH_STORAGE;
+  const originalNotify = process.env.WHATSAPP_CARE_NOTIFY_NUMBER;
   process.env.WHATSAPP_SERVICE_TOKEN = "test-service-token";
   delete process.env.VERCEL;
   delete process.env.RENDER;
   delete process.env.WHATSAPP_AUTH_STORAGE;
+  delete process.env.WHATSAPP_CARE_NOTIFY_NUMBER;
 
   const server = await new Promise((resolve) => {
     const instance = app.listen(0, () => resolve(instance));
@@ -34,6 +36,9 @@ test("whatsapp service routes require the configured service token", async () =>
     assert.equal(body.status, "ok");
     assert.equal(body.connected, false);
     assert.equal(body.authStorage, "file");
+    assert.equal(body.careNotifyConfigured, false);
+    assert.equal(body.careNotifyNumber, null);
+    assert.equal(body.lastTeamAlert, null);
 
     const invalidSend = await fetch(`${base}/send`, {
       method: "POST",
@@ -57,6 +62,15 @@ test("whatsapp service routes require the configured service token", async () =>
       headers: { Authorization: "Bearer test-service-token" },
     });
     assert.equal(disconnectedReminders.status, 503);
+
+    const unconfiguredTeamTest = await fetch(
+      `${base}/care/test-notification`,
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer test-service-token" },
+      }
+    );
+    assert.equal(unconfiguredTeamTest.status, 503);
 
     const unauthorizedQr = await fetch(`${base}/link/qr?token=wrong`);
     assert.equal(unauthorizedQr.status, 401);
@@ -83,6 +97,8 @@ test("whatsapp service routes require the configured service token", async () =>
     else process.env.RENDER = originalRender;
     if (originalStorage === undefined) delete process.env.WHATSAPP_AUTH_STORAGE;
     else process.env.WHATSAPP_AUTH_STORAGE = originalStorage;
+    if (originalNotify === undefined) delete process.env.WHATSAPP_CARE_NOTIFY_NUMBER;
+    else process.env.WHATSAPP_CARE_NOTIFY_NUMBER = originalNotify;
   }
 });
 

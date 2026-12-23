@@ -6,13 +6,12 @@ import { canClientCancel } from "./cancellationRules.js";
 import {
   getAllKnowledgeText,
   retrieveKnowledge,
-  toPlainKnowledgeText,
 } from "./knowledgeBase.js";
 import { normalizePhoneNumber } from "./whatsappPhone.js";
 import { sendWhatsAppJidMessage, sendWhatsAppMessage } from "./whatsapp.js";
 
 export const CARE_FALLBACK_REPLY =
-  "Thanks for contacting ifieware support. I couldn't check that automatically right now, so I've passed your message to our team. Someone will follow up with you here shortly.";
+  "Thanks for contacting ifieware support. I've notified our team about your message, and someone will follow up with you here shortly.";
 
 const MAX_HISTORY_MESSAGES = 12;
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
@@ -98,6 +97,18 @@ export function buildGeminiContents(history, userText) {
   return contents;
 }
 
+function parseBooleanFlag(value) {
+  if (value === true || value === 1) return true;
+  const normalized = String(value ?? "").trim().toLowerCase();
+  return normalized === "true" || normalized === "1" || normalized === "yes";
+}
+
+function replyClaimsTeamNotified(reply) {
+  return /(?:notified|informed)\s+(?:our|the)\s+(?:support\s+)?team|(?:passed|forwarded|escalated)\s+(?:your|this|it)\s+(?:message\s+|case\s+|chat\s+)?to\s+(?:our|the)\s+(?:support\s+)?team|(?:our|the)\s+(?:support\s+)?team\s+(?:has been|was)\s+notified|(?:our|the)\s+(?:support\s+)?team\s+will\s+(?:follow up|get back|reach out|contact)/i.test(
+    String(reply || "")
+  );
+}
+
 export function parseAssistantOutput(content) {
   const raw = String(content ?? "").trim();
   if (!raw) throw new Error("Gemini response was empty");
@@ -123,8 +134,11 @@ export function parseAssistantOutput(content) {
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
     const reply = String(parsed.reply ?? parsed.message ?? "").trim();
     if (!reply) throw new Error("Gemini response is missing a reply");
-    const requiresAction =
-      parsed.requires_action === true || parsed.requiresAction === true;
+    const explicitRequiresAction = parseBooleanFlag(
+      parsed.requires_action ?? parsed.requiresAction
+    );
+    const claimsNotified = replyClaimsTeamNotified(reply);
+    const requiresAction = explicitRequiresAction || claimsNotified;
     const actionSummary = String(
       parsed.action_summary ?? parsed.actionSummary ?? ""
     ).trim();
@@ -136,17 +150,24 @@ export function parseAssistantOutput(content) {
       reply: reply.slice(0, 3500),
       requiresAction,
       actionSummary: requiresAction
-        ? actionSummary || "Client needs support follow-up"
+        ? actionSummary ||
+          (claimsNotified
+            ? "Assistant told the client the team was notified; follow up with the client."
+            : "Client needs support follow-up")
         : "",
       priority: requiresAction ? priority : "normal",
     };
   }
 
   // If the model ignored the JSON instruction, still use its text as a reply.
+  // Detect when it promised a team follow-up so the team is actually notified.
+  const claimsNotified = replyClaimsTeamNotified(cleaned);
   return {
     reply: cleaned.slice(0, 3500),
-    requiresAction: false,
-    actionSummary: "",
+    requiresAction: claimsNotified,
+    actionSummary: claimsNotified
+      ? "Assistant told the client the team was notified; follow up with the client."
+      : "",
     priority: "normal",
   };
 }
@@ -425,6 +446,17 @@ export function getCareNotifyNumber() {
   return digits;
 }
 
+let lastTeamAlert = null;
+
+export function getLastTeamAlert() {
+  return lastTeamAlert;
+}
+
+function maskPhoneNumber(number) {
+  const digits = String(number || "");
+  return digits.length > 4 ? `***${digits.slice(-4)}` : "***";
+}
+
 async function notifyOwner({ record, text, result, sendResult, context }) {
   const alertText = formatOwnerAlert({
     record,
@@ -437,6 +469,13 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
   const notifyNumber = getCareNotifyNumber();
 
   if (!notifyNumber) {
+    const error = "WHATSAPP_CARE_NOTIFY_NUMBER is not configured";
+    lastTeamAlert = {
+      at: new Date().toISOString(),
+      to: null,
+      delivered: false,
+      error,
+    };
     console.warn(
       "WHATSAPP_CARE_NOTIFY_NUMBER is missing or invalid; team escalation not sent:",
       "\n" + alertText
@@ -450,25 +489,36 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
         text: alertText,
         replyToMessageId: record.messageId,
         delivered: false,
-        deliveryError: "WHATSAPP_CARE_NOTIFY_NUMBER is not configured",
+        deliveryError: error,
       });
-    } catch (error) {
-      console.warn("Could not log owner alert:", error.message);
+    } catch (dbError) {
+      console.warn("Could not log owner alert:", dbError.message);
     }
-    return {
-      sent: false,
-      error: "WHATSAPP_CARE_NOTIFY_NUMBER is not configured",
-    };
+    return { sent: false, error };
   }
 
   const sendResultOwner = await sendWhatsAppMessage(notifyNumber, alertText);
-  if (!sendResultOwner.sent) {
+  const maskedNumber = maskPhoneNumber(notifyNumber);
+  if (sendResultOwner.sent) {
+    console.log(
+      `WhatsApp team escalation sent to ${maskedNumber} (message ${sendResultOwner.messageId || "unknown"})`
+    );
+  } else {
     console.warn(
-      "WhatsApp owner escalation not sent:",
+      `WhatsApp owner escalation to ${maskedNumber} not sent:`,
       sendResultOwner.error,
       "\n" + alertText
     );
   }
+  lastTeamAlert = {
+    at: new Date().toISOString(),
+    to: maskedNumber,
+    delivered: !!sendResultOwner.sent,
+    messageId: sendResultOwner.messageId || null,
+    error: sendResultOwner.sent
+      ? null
+      : sendResultOwner.error || "Delivery failed",
+  };
 
   try {
     await WhatsAppCareMessage.create({
@@ -511,29 +561,6 @@ async function saveCareMessage(data) {
     if (error?.code === 11000) return;
     console.warn("Could not save WhatsApp care message:", error.message);
   }
-}
-
-// When Gemini is unavailable, still answer with the most relevant section from
-// the Markdown help guide before escalating to the support team.
-export function buildFallbackReply(text, history = []) {
-  const retrieved = retrieveKnowledge(text, history);
-  const helpfulSections = retrieved.sections
-    .filter((section) => !/^overview$/i.test(section.heading))
-    .slice(0, 2)
-    .map((section) => {
-      const content = toPlainKnowledgeText(section);
-      return content ? `${section.heading}:\n${content}` : "";
-    })
-    .filter(Boolean);
-  if (!helpfulSections.length) return CARE_FALLBACK_REPLY;
-
-  let excerpt = helpfulSections.join("\n\n");
-  const maxChars = 900;
-  if (excerpt.length > maxChars) {
-    excerpt =
-      excerpt.slice(0, maxChars).replace(/\s+\S*$/, "").trimEnd() + "...";
-  }
-  return `${CARE_FALLBACK_REPLY}\n\nWhile you wait, here is what our help guide says:\n${excerpt}`;
 }
 
 export async function handleInboundWhatsAppMessage(record) {
@@ -591,7 +618,7 @@ export async function handleInboundWhatsAppMessage(record) {
     } catch (error) {
       console.error("WhatsApp AI assistant error:", error.message);
       result = {
-        reply: buildFallbackReply(text, history),
+        reply: CARE_FALLBACK_REPLY,
         requiresAction: true,
         actionSummary:
           "AI assistant could not answer automatically; please follow up with the client.",

@@ -47,9 +47,9 @@ backend (main API) ──HTTP POST /send──▶ whatsapp-service (Render)
    - Groups, status broadcasts, the account's own messages, reactions,
      stickers, and duplicates are ignored. Unreadable attachments are
      acknowledged and escalated.
-   - If Gemini is missing or fails, the client gets the "passed to our team"
-     fallback reply plus the most relevant excerpt from the Markdown guide when
-     one matches, and the owner gets a high-priority escalation.
+   - If Gemini is missing or fails, the client only gets a short "notified our
+     team" reply (no help-guide content or prompt details), and the team gets a
+     high-priority WhatsApp escalation.
 3. **Sends automatic appointment reminders.** Every minute
    (`WHATSAPP_REMINDER_SWEEP_MS`) the service checks scheduled appointments
    and sends WhatsApp reminders:
@@ -89,8 +89,9 @@ code changes are needed.
   Render, commit changes to the file and redeploy the service.
 - To use a different Markdown file (for example outside the repo), set
   `WHATSAPP_KNOWLEDGE_FILE` (relative to `whatsapp-service/` unless absolute).
-- If no section matches and Gemini is unavailable, the service still sends the
-  "passed to our team" fallback and escalates to the owner.
+- If Gemini is unavailable, the client only receives a short "notified our
+  team" message; the Markdown guide and AI instructions are never shown to the
+  client. The team gets escalated on WhatsApp.
 - Keep the file free of secrets, verification codes, or internal credentials.
 
 ## Deploying the WhatsApp service on Render
@@ -183,6 +184,7 @@ All endpoints except `/health` require the service token.
 | `GET` | `/link/qr` | Protected JSON with the current QR module matrix (`size` + `data`) used by the canvas page. |
 | `POST` | `/send` | Send `{ to, message }` or `{ chatId, message }`. |
 | `POST` | `/reminders/run` | Run the 24h + 1h reminder sweep immediately (requires connected WhatsApp). |
+| `POST` | `/care/test-notification` | Send a test message to `WHATSAPP_CARE_NOTIFY_NUMBER` (requires connected WhatsApp). |
 
 ## Local development
 
@@ -213,6 +215,14 @@ Useful environment options for the WhatsApp service:
   assistant retrieves answers from.
 - `WHATSAPP_CARE_NOTIFY_NUMBER` — required team WhatsApp number (country code,
   e.g. `2348012345678`) that receives escalations when a client needs help.
+  This must be set on the **WhatsApp service** (in `whatsapp-service/.env`
+  locally or the Render service's Environment tab), not only on the main backend.
+  Check `GET /status` for `careNotifyConfigured`, the masked number, and
+  `lastTeamAlert` to verify escalation delivery. You can also send a test
+  message with:
+  ```bash
+  curl -X POST "https://<your-service>.onrender.com/care/test-notification?token=<WHATSAPP_SERVICE_TOKEN>"
+  ```
 - `WHATSAPP_REMINDERS_ENABLED=false` — disable the 24h/1h reminder scheduler.
 - `GEMINI_API_BASE_URL`, `GEMINI_TIMEOUT_MS` — optional Gemini overrides.
 

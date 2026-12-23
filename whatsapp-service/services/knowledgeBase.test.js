@@ -8,7 +8,6 @@ import {
 import {
   CARE_FALLBACK_REPLY,
   buildCareSystemPrompt,
-  buildFallbackReply,
 } from "./whatsappAssistant.js";
 
 test("loads the bundled ifieware Markdown knowledge base", () => {
@@ -45,15 +44,12 @@ test("retrieves verification details and replaces the frontend URL placeholder",
   assert.doesNotMatch(result.text, /\{\{FRONTEND_URL\}\}/);
 });
 
-test("builds a dynamic fallback from retrieved knowledge and escalates unknown topics", () => {
-  const dynamic = buildFallbackReply("How do refunds work?");
-  assert.ok(dynamic.startsWith(CARE_FALLBACK_REPLY));
-  assert.match(dynamic, /help guide/);
-  assert.match(dynamic, /Cancellations and refunds:/);
-  assert.match(dynamic, /retry refund/);
-
-  const unknown = buildFallbackReply("What is the weather on Mars?");
-  assert.equal(unknown, CARE_FALLBACK_REPLY);
+test("fallback reply only tells the client the team has been notified", () => {
+  assert.match(CARE_FALLBACK_REPLY, /notified our team/i);
+  assert.doesNotMatch(
+    CARE_FALLBACK_REPLY,
+    /help guide|knowledge|markdown|instruction|docs/i
+  );
 });
 
 test("system prompt includes retrieved knowledge passed by the assistant", () => {

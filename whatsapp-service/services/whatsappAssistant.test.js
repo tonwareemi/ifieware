@@ -91,6 +91,36 @@ test("parses Gemini JSON, fenced JSON, and plain-text replies", () => {
   assert.equal(plain.requiresAction, false);
 });
 
+test("treats string action flags and team-notified replies as requiring action", () => {
+  const stringFlag = parseAssistantOutput(
+    JSON.stringify({
+      reply: "I have escalated this.",
+      requires_action: "true",
+      action_summary: "Payment issue",
+      priority: "normal",
+    })
+  );
+  assert.equal(stringFlag.requiresAction, true);
+  assert.equal(stringFlag.actionSummary, "Payment issue");
+
+  const mismatch = parseAssistantOutput(
+    JSON.stringify({
+      reply: "I've notified our team and someone will follow up shortly.",
+      requires_action: false,
+      action_summary: "",
+      priority: "normal",
+    })
+  );
+  assert.equal(mismatch.requiresAction, true);
+  assert.match(mismatch.actionSummary, /notified/i);
+
+  const plain = parseAssistantOutput(
+    "Thanks. I've passed your message to our support team and they will follow up."
+  );
+  assert.equal(plain.requiresAction, true);
+  assert.match(plain.actionSummary, /notified/i);
+});
+
 test("rejects empty or reply-less Gemini responses", () => {
   assert.throws(() => parseAssistantOutput(""), /empty/i);
   assert.throws(

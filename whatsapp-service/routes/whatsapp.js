@@ -10,6 +10,10 @@ import {
   waitForWhatsAppConnection,
 } from "../services/whatsapp.js";
 import { processDueWhatsAppReminders } from "../services/reminders.js";
+import {
+  getCareNotifyNumber,
+  getLastTeamAlert,
+} from "../services/whatsappAssistant.js";
 
 const whatsappRouter = express.Router();
 
@@ -276,7 +280,42 @@ whatsappRouter.post("/send", requireServiceToken, async (req, res) => {
 });
 
 whatsappRouter.get("/status", requireServiceToken, (req, res) => {
-  return res.json({ status: "ok", ...getWhatsAppStatus() });
+  const notifyNumber = getCareNotifyNumber();
+  return res.json({
+    status: "ok",
+    ...getWhatsAppStatus(),
+    careNotifyConfigured: Boolean(notifyNumber),
+    careNotifyNumber: notifyNumber
+      ? `***${notifyNumber.slice(-4)}`
+      : null,
+    lastTeamAlert: getLastTeamAlert(),
+  });
+});
+
+// Sends a test message to WHATSAPP_CARE_NOTIFY_NUMBER so deployment/team
+// escalation delivery can be verified without waiting for a client issue.
+whatsappRouter.post("/care/test-notification", requireServiceToken, async (req, res) => {
+  const notifyNumber = getCareNotifyNumber();
+  if (!notifyNumber) {
+    return res.status(503).json({
+      sent: false,
+      error:
+        "WHATSAPP_CARE_NOTIFY_NUMBER is not configured or invalid on the WhatsApp service",
+    });
+  }
+  const message =
+    typeof req.body?.message === "string" && req.body.message.trim()
+      ? req.body.message.trim().slice(0, 2000)
+      : "ifieware WhatsApp service test: team notifications are working.";
+  try {
+    const result = await sendWhatsAppMessage(notifyNumber, message);
+    return res.status(result.sent ? 200 : 502).json({
+      ...result,
+      to: `***${notifyNumber.slice(-4)}`,
+    });
+  } catch (error) {
+    return res.status(500).json({ sent: false, error: error.message });
+  }
 });
 
 // Returns the current QR code as a module matrix for the HTML canvas page.
