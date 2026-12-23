@@ -178,7 +178,7 @@ All endpoints except `/health` require the service token.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Render health check. |
+| `GET` | `/health` | Render health check; returns database and WhatsApp connection state. No token required. |
 | `GET` | `/status` | Connection state, `authStorage` (`mongodb` or `file`), linked number (masked), `careNotifyConfigured`, `careNotifyNumber` (masked), `careNotifyIsSelf`, and `lastTeamAlert`. |
 | `GET` | `/link` | Browser page showing the live QR code on an HTML canvas; `?format=json` returns the old JSON response. |
 | `GET` | `/link/qr` | Protected JSON with the current QR module matrix (`size` + `data`) used by the canvas page. |

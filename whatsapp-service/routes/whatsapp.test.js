@@ -24,6 +24,11 @@ test("whatsapp service routes require the configured service token", async () =>
 
     const health = await fetch(`${base}/health`);
     assert.equal(health.status, 200);
+    const healthBody = await health.json();
+    assert.equal(healthBody.status, "ok");
+    assert.equal(healthBody.service, "whatsapp-service");
+    assert.equal(typeof healthBody.database.connected, "boolean");
+    assert.equal(healthBody.whatsapp.connected, false);
 
     const unauthorized = await fetch(`${base}/status?token=wrong`);
     assert.equal(unauthorized.status, 401);
