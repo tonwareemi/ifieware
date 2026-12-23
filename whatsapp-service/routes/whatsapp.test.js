@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import app from "../app.js";
+import { encodeQrMatrix, renderQrLinkPage } from "./whatsapp.js";
 
 test("whatsapp service routes require the configured service token", async () => {
   const originalToken = process.env.WHATSAPP_SERVICE_TOKEN;
@@ -56,6 +57,22 @@ test("whatsapp service routes require the configured service token", async () =>
       headers: { Authorization: "Bearer test-service-token" },
     });
     assert.equal(disconnectedReminders.status, 503);
+
+    const unauthorizedQr = await fetch(`${base}/link/qr?token=wrong`);
+    assert.equal(unauthorizedQr.status, 401);
+
+    const qrState = await fetch(`${base}/link/qr`, {
+      headers: { Authorization: "Bearer test-service-token" },
+    });
+    assert.equal(qrState.status, 200);
+    const qrBody = await qrState.json();
+    assert.equal(qrBody.connected, false);
+    assert.equal(qrBody.qr, null);
+
+    const unauthorizedLink = await fetch(`${base}/link?token=wrong`, {
+      headers: { Accept: "text/html" },
+    });
+    assert.equal(unauthorizedLink.status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     if (originalToken === undefined) delete process.env.WHATSAPP_SERVICE_TOKEN;
@@ -67,4 +84,16 @@ test("whatsapp service routes require the configured service token", async () =>
     if (originalStorage === undefined) delete process.env.WHATSAPP_AUTH_STORAGE;
     else process.env.WHATSAPP_AUTH_STORAGE = originalStorage;
   }
+});
+
+test("renders the QR link page with a canvas and encodes QR modules", () => {
+  const html = renderQrLinkPage("test-token");
+  assert.match(html, /<canvas id="qr-canvas"/);
+  assert.match(html, /getContext\("2d"\)/);
+  assert.match(html, /"test-token"/);
+
+  const matrix = encodeQrMatrix("2@sample-whatsapp-qr");
+  assert.ok(matrix.size > 0);
+  assert.equal(matrix.data.length, matrix.size * matrix.size);
+  assert.ok(matrix.data.every((value) => value === 0 || value === 1));
 });

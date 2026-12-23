@@ -115,17 +115,19 @@ WHATSAPP_REMINDER_SWEEP_MS=60000
 
 ### Link WhatsApp
 
-1. On first deploy, open **Render → your service → Logs**. The QR code is
-   printed there on startup.
-2. If the QR has expired or you need a new one, open:
+1. The QR code is printed as ASCII in **Render → your service → Logs** on
+   startup, but the easiest way to scan it is the built-in browser page:
    ```text
    https://<your-whatsapp-service>.onrender.com/link?token=<WHATSAPP_SERVICE_TOKEN>
    ```
-   The endpoint keeps the request open briefly while printing a fresh QR code
-   into the Render logs, and returns JSON with the connection status. It can
-   also be called as `GET /link` with `Authorization: Bearer <WHATSAPP_SERVICE_TOKEN>`
-   and accepts `?waitMs=50000` (max `120000`).
-3. Scan the QR from WhatsApp → **Linked devices** before it expires.
+2. That page draws the live WhatsApp QR code on an HTML `<canvas>` and polls
+   for fresh QR codes automatically. Scan it with WhatsApp → **Linked devices**
+   before it expires. When accepted, the page switches to a connected state.
+3. The same link prints a fresh QR into the Render logs as well. Add
+   `?format=json` to get the JSON response instead of the HTML page, optionally
+   with `&waitMs=50000` (max `120000`). The page can also be opened with
+   `Authorization: Bearer <WHATSAPP_SERVICE_TOKEN>` or the token as a query
+   parameter.
 4. Check `GET /status` with the Bearer token to confirm `connected: true`.
 
 ### Configure the main backend
@@ -148,7 +150,8 @@ All endpoints except `/health` require the service token.
 | --- | --- | --- |
 | `GET` | `/health` | Render health check. |
 | `GET` | `/status` | Connection state and `authStorage` (`mongodb` or `file`). |
-| `GET` | `/link` | Trigger connection and print QR code to logs; returns status. |
+| `GET` | `/link` | Browser page showing the live QR code on an HTML canvas; `?format=json` returns the old JSON response. |
+| `GET` | `/link/qr` | Protected JSON with the current QR module matrix (`size` + `data`) used by the canvas page. |
 | `POST` | `/send` | Send `{ to, message }` or `{ chatId, message }`. |
 | `POST` | `/reminders/run` | Run the 24h + 1h reminder sweep immediately (requires connected WhatsApp). |
 

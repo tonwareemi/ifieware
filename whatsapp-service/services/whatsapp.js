@@ -28,6 +28,7 @@ let incomingHandler = null;
 let reconnectTimer = null;
 let authResetPromise = null;
 let lastQrAt = null;
+let lastQr = null;
 let lastDisconnectCode = null;
 let connectedAt = null;
 const connectionWaiters = new Set();
@@ -60,6 +61,7 @@ export function setIncomingMessageHandler(handler) {
 }
 
 function logQr(qr) {
+  lastQr = qr;
   lastQrAt = new Date().toISOString();
   qrcode.generate(qr, { small: true }, (output) => {
     console.log(
@@ -81,10 +83,20 @@ export function getWhatsAppStatus() {
     connected,
     socketActive: Boolean(sock || connecting),
     lastDisconnectCode,
-    qrPending: !connected && Boolean(lastQrAt),
+    qrPending: !connected && Boolean(lastQr),
     qrGeneratedAt: lastQrAt,
     connectedAt,
     authStorage: shouldUseMongoAuth() ? "mongodb" : "file",
+  };
+}
+
+// Returns the current QR payload for the browser link page. The raw QR string
+// is only exposed through the token-protected /link/qr endpoint.
+export function getWhatsAppQrState() {
+  return {
+    connected,
+    qr: connected ? null : lastQr,
+    qrGeneratedAt: lastQrAt,
   };
 }
 
@@ -160,6 +172,7 @@ async function createSocket() {
     if (connection === "close") {
       connected = false;
       connectedAt = null;
+      lastQr = null;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       lastDisconnectCode = statusCode || null;
       const isLoggedOut = statusCode === DisconnectReason.loggedOut;
@@ -182,6 +195,7 @@ async function createSocket() {
     } else if (connection === "open") {
       connected = true;
       connectedAt = new Date().toISOString();
+      lastQr = null;
       lastDisconnectCode = null;
       console.log("WhatsApp connected");
       resolveConnectionWaiters({
