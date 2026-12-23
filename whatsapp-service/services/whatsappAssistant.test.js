@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildCareSystemPrompt,
+  buildChatMessages,
   buildGeminiContents,
   extractInboundText,
   formatOwnerAlert,
-  generateGeminiReply,
+  generateOpenRouterReply,
   getCareNotifyNumber,
   parseAssistantOutput,
   serializeAppointmentForAssistant,
@@ -63,7 +64,7 @@ test("extracts text from normalized Baileys messages", () => {
   );
 });
 
-test("parses Gemini JSON, fenced JSON, and plain-text replies", () => {
+test("parses AI JSON, fenced JSON, and plain-text replies", () => {
   const parsed = parseAssistantOutput(
     JSON.stringify({
       reply: "You can cancel from your account.",
@@ -121,7 +122,7 @@ test("treats string action flags and team-notified replies as requiring action",
   assert.match(plain.actionSummary, /notified/i);
 });
 
-test("rejects empty or reply-less Gemini responses", () => {
+test("rejects empty or reply-less AI responses", () => {
   assert.throws(() => parseAssistantOutput(""), /empty/i);
   assert.throws(
     () => parseAssistantOutput('{"requires_action":false}'),
@@ -129,8 +130,8 @@ test("rejects empty or reply-less Gemini responses", () => {
   );
 });
 
-test("builds alternating Gemini contents from conversation history", () => {
-  const contents = buildGeminiContents(
+test("builds chat completions messages from conversation history", () => {
+  const messages = buildChatMessages(
     [
       { kind: "inbound", text: "Hi" },
       { kind: "reply", text: "Hello! How can I help?" },
@@ -139,13 +140,13 @@ test("builds alternating Gemini contents from conversation history", () => {
     ],
     "Where are my bookings?"
   );
-  assert.deepEqual(contents, [
-    { role: "user", parts: [{ text: "Hi" }] },
+  assert.deepEqual(messages, [
+    { role: "user", content: "Hi" },
     {
-      role: "model",
-      parts: [{ text: "Hello! How can I help?\n\nFollow-up question?" }],
+      role: "assistant",
+      content: "Hello! How can I help?\n\nFollow-up question?",
     },
-    { role: "user", parts: [{ text: "Where are my bookings?" }] },
+    { role: "user", content: "Where are my bookings?" },
   ]);
 });
 
@@ -209,13 +210,13 @@ test("owner alert identifies LID-only contacts by chat id", () => {
   assert.match(alert, /Auto-reply NOT sent: WhatsApp not connected/);
 });
 
-test("calls the Gemini API with system context and parses the reply", async () => {
+test("calls the OpenRouter API with system context and parses the reply", async () => {
   const originalFetch = globalThis.fetch;
-  const originalKey = process.env.GEMINI_API_KEY;
-  const originalModel = process.env.GEMINI_MODEL;
+  const originalKey = process.env.OPENROUTER_API_KEY;
+  const originalModel = process.env.OPENROUTER_MODEL;
   const calls = [];
-  process.env.GEMINI_API_KEY = "test-gemini-key";
-  process.env.GEMINI_MODEL = "gemini-test-model";
+  process.env.OPENROUTER_API_KEY = "test-openrouter-key";
+  process.env.OPENROUTER_MODEL = "openrouter-test-model";
 
   globalThis.fetch = async (url, options) => {
     calls.push({ url: String(url), options });
@@ -223,19 +224,15 @@ test("calls the Gemini API with system context and parses the reply", async () =
       ok: true,
       status: 200,
       json: async () => ({
-        candidates: [
+        choices: [
           {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    reply: "Refunds are automatic after 1 hour.",
-                    requires_action: false,
-                    action_summary: "",
-                    priority: "normal",
-                  }),
-                },
-              ],
+            message: {
+              content: JSON.stringify({
+                reply: "Refunds are automatic after 1 hour.",
+                requires_action: false,
+                action_summary: "",
+                priority: "normal",
+              }),
             },
           },
         ],
@@ -244,7 +241,7 @@ test("calls the Gemini API with system context and parses the reply", async () =
   };
 
   try {
-    const result = await generateGeminiReply({
+    const result = await generateOpenRouterReply({
       text: "How do refunds work?",
       history: [{ kind: "inbound", text: "Hi" }],
       context: { client: null, appointments: [] },
@@ -255,28 +252,22 @@ test("calls the Gemini API with system context and parses the reply", async () =
     assert.equal(calls.length, 1);
     assert.match(
       calls[0].url,
-      /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-test-model:generateContent$/
+      /openrouter\.ai\/api\/v1\/chat\/completions$/
     );
-    assert.equal(calls[0].options.headers["x-goog-api-key"], "test-gemini-key");
+    assert.equal(calls[0].options.headers["Authorization"], "Bearer test-openrouter-key");
     const body = JSON.parse(calls[0].options.body);
-    const systemPrompt = body.systemInstruction.parts[0].text;
+    const systemPrompt = body.messages[0].content;
     assert.match(systemPrompt, /ifieware Care/);
     assert.match(systemPrompt, /APP KNOWLEDGE/);
     assert.match(systemPrompt, /Cancellations and refunds/);
     assert.match(systemPrompt, /retry refund/);
-    assert.equal(body.generationConfig.responseMimeType, "application/json");
-    assert.deepEqual(body.contents, [
-      {
-        role: "user",
-        parts: [{ text: "Hi\n\nHow do refunds work?" }],
-      },
-    ]);
+    assert.equal(body.model, "openrouter-test-model");
   } finally {
     globalThis.fetch = originalFetch;
-    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalKey;
-    if (originalModel === undefined) delete process.env.GEMINI_MODEL;
-    else process.env.GEMINI_MODEL = originalModel;
+    if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = originalKey;
+    if (originalModel === undefined) delete process.env.OPENROUTER_MODEL;
+    else process.env.OPENROUTER_MODEL = originalModel;
   }
 });
 

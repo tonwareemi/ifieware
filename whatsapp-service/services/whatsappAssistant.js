@@ -3,10 +3,7 @@ import Client from "../models/Client.js";
 import User from "../models/User.js";
 import WhatsAppCareMessage from "../models/WhatsAppCareMessage.js";
 import { canClientCancel } from "./cancellationRules.js";
-import {
-  getAllKnowledgeText,
-  retrieveKnowledge,
-} from "./knowledgeBase.js";
+import { getAllKnowledgeText, retrieveKnowledge } from "./knowledgeBase.js";
 import { normalizePhoneNumber } from "./whatsappPhone.js";
 import { sendWhatsAppJidMessage, sendWhatsAppMessage } from "./whatsapp.js";
 
@@ -14,14 +11,13 @@ export const CARE_FALLBACK_REPLY =
   "Thanks for contacting ifieware support. I've notified our team about your message, and someone will follow up with you here shortly.";
 
 const MAX_HISTORY_MESSAGES = 12;
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-const DEFAULT_GEMINI_BASE_URL =
-  "https://generativelanguage.googleapis.com/v1beta";
+const DEFAULT_OPENROUTER_MODEL = "openrouter/free";
+const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 function frontendUrl() {
   return (process.env.FRONTEND_URL || "http://localhost:5173").replace(
     /\/+$/,
-    ""
+    "",
   );
 }
 
@@ -74,8 +70,27 @@ export function extractInboundText(record) {
   return String(record?.text ?? "").trim();
 }
 
-// Gemini expects alternating user/model turns. Merge consecutive same-role
-// turns to avoid API errors and append the current user message last.
+export function buildChatMessages(history, userText) {
+  const messages = [];
+  const push = (role, text) => {
+    const value = String(text || "").trim();
+    if (!value) return;
+    const previous = messages[messages.length - 1];
+    if (previous && previous.role === role) {
+      previous.content += `\n\n${value}`;
+    } else {
+      messages.push({ role, content: value });
+    }
+  };
+
+  for (const entry of history || []) {
+    if (entry?.kind === "inbound") push("user", entry.text);
+    else if (entry?.kind === "reply") push("assistant", entry.text);
+  }
+  push("user", userText);
+  return messages;
+}
+
 export function buildGeminiContents(history, userText) {
   const contents = [];
   const push = (role, text) => {
@@ -99,19 +114,21 @@ export function buildGeminiContents(history, userText) {
 
 function parseBooleanFlag(value) {
   if (value === true || value === 1) return true;
-  const normalized = String(value ?? "").trim().toLowerCase();
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
   return normalized === "true" || normalized === "1" || normalized === "yes";
 }
 
 function replyClaimsTeamNotified(reply) {
   return /(?:notified|informed)\s+(?:our|the)\s+(?:support\s+)?team|(?:passed|forwarded|escalated)\s+(?:your|this|it)\s+(?:message\s+|case\s+|chat\s+)?to\s+(?:our|the)\s+(?:support\s+)?team|(?:our|the)\s+(?:support\s+)?team\s+(?:has been|was)\s+notified|(?:our|the)\s+(?:support\s+)?team\s+will\s+(?:follow up|get back|reach out|contact)/i.test(
-    String(reply || "")
+    String(reply || ""),
   );
 }
 
 export function parseAssistantOutput(content) {
   const raw = String(content ?? "").trim();
-  if (!raw) throw new Error("Gemini response was empty");
+  if (!raw) throw new Error("OpenRouter response was empty");
   const cleaned = raw
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
@@ -133,14 +150,14 @@ export function parseAssistantOutput(content) {
 
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
     const reply = String(parsed.reply ?? parsed.message ?? "").trim();
-    if (!reply) throw new Error("Gemini response is missing a reply");
+    if (!reply) throw new Error("OpenRouter response is missing a reply");
     const explicitRequiresAction = parseBooleanFlag(
-      parsed.requires_action ?? parsed.requiresAction
+      parsed.requires_action ?? parsed.requiresAction,
     );
     const claimsNotified = replyClaimsTeamNotified(reply);
     const requiresAction = explicitRequiresAction || claimsNotified;
     const actionSummary = String(
-      parsed.action_summary ?? parsed.actionSummary ?? ""
+      parsed.action_summary ?? parsed.actionSummary ?? "",
     ).trim();
     const rawPriority = String(parsed.priority || "normal").toLowerCase();
     const priority = ["low", "normal", "high"].includes(rawPriority)
@@ -233,9 +250,10 @@ async function buildClientContext(record, now = new Date()) {
     })
       .limit(20)
       .lean();
-    client = candidates.find(
-      (candidate) => normalizePhoneNumber(candidate.phone) === digits
-    ) || null;
+    client =
+      candidates.find(
+        (candidate) => normalizePhoneNumber(candidate.phone) === digits,
+      ) || null;
   } catch (error) {
     console.warn("Client lookup for WhatsApp assistant failed:", error.message);
   }
@@ -267,20 +285,20 @@ async function buildClientContext(record, now = new Date()) {
       const vendorIds = [...new Set(appts.map((appt) => appt.userId))];
       const vendors = await User.find({ id: { $in: vendorIds } }).lean();
       const vendorNames = new Map(
-        vendors.map((vendor) => [vendor.id, vendor.username])
+        vendors.map((vendor) => [vendor.id, vendor.username]),
       );
       context.appointments = appts.map((appt) =>
         serializeAppointmentForAssistant(
           appt,
           vendorNames.get(appt.userId),
-          now
-        )
+          now,
+        ),
       );
     }
   } catch (error) {
     console.warn(
       "Appointment lookup for WhatsApp assistant failed:",
-      error.message
+      error.message,
     );
   }
 
@@ -296,13 +314,8 @@ async function buildClientContext(record, now = new Date()) {
 async function loadHistory(contactKey, excludeMessageId) {
   const rows = await WhatsAppCareMessage.find({
     contactKey,
-    $or: [
-      { kind: "inbound" },
-      { kind: "reply", delivered: { $ne: false } },
-    ],
-    ...(excludeMessageId
-      ? { messageId: { $ne: excludeMessageId } }
-      : {}),
+    $or: [{ kind: "inbound" }, { kind: "reply", delivered: { $ne: false } }],
+    ...(excludeMessageId ? { messageId: { $ne: excludeMessageId } } : {}),
   })
     .sort({ _id: -1 })
     .limit(MAX_HISTORY_MESSAGES)
@@ -310,94 +323,69 @@ async function loadHistory(contactKey, excludeMessageId) {
   return rows.reverse();
 }
 
-export async function generateGeminiReply({ text, history, context }) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
+export async function generateOpenRouterReply({ text, history, context }) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) throw new Error("OPENROUTER_API_KEY is not configured");
 
   const retrieved = retrieveKnowledge(text, history);
   if (retrieved.error) {
     console.warn("WhatsApp knowledge base retrieval skipped:", retrieved.error);
   }
 
-  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
-  const baseUrl = (
-    process.env.GEMINI_API_BASE_URL || DEFAULT_GEMINI_BASE_URL
-  ).replace(/\/+$/, "");
-  const timeoutValue = Number(process.env.GEMINI_TIMEOUT_MS);
+  const model = process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL;
+  const baseUrl = String(process.env.OPENROUTER_API_BASE_URL || DEFAULT_OPENROUTER_BASE_URL)
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/responses$/i, "");
+  const timeoutValue = Number(process.env.META_TIMEOUT_MS);
   const timeoutMs =
     Number.isFinite(timeoutValue) && timeoutValue > 0 ? timeoutValue : 25000;
-  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
+  const url = `${baseUrl}/chat/completions`;
+
+  const messages = [
+    { role: "system", content: buildCareSystemPrompt(context, retrieved.text) },
+    ...buildChatMessages(history, text),
+  ];
 
   const body = {
-    systemInstruction: {
-      parts: [{ text: buildCareSystemPrompt(context, retrieved.text) }],
-    },
-    contents: buildGeminiContents(history, text),
-    generationConfig: {
-      temperature: 0.25,
-      maxOutputTokens: 1024,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: "OBJECT",
-        properties: {
-          reply: { type: "STRING" },
-          requires_action: { type: "BOOLEAN" },
-          action_summary: { type: "STRING" },
-          priority: {
-            type: "STRING",
-            enum: ["low", "normal", "high"],
-          },
-        },
-        required: ["reply", "requires_action", "action_summary", "priority"],
-      },
-    },
+    model,
+    messages,
   };
 
-  const request = (payload) =>
-    fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-  let response = await request(body);
-  if (!response.ok && response.status === 400) {
-    // Retry once without the response schema for models/versions that reject it.
-    const fallbackBody = {
-      ...body,
-      generationConfig: { ...body.generationConfig },
-    };
-    delete fallbackBody.generationConfig.responseSchema;
-    response = await request(fallbackBody);
-  }
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      "HTTP-Referer": process.env.OPENROUTER_SITE_URL || "https://ifieware.app",
+      "X-Title": process.env.OPENROUTER_SITE_NAME || "ifieware WhatsApp Care",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const reason =
-      data?.error?.message || `Gemini API returned HTTP ${response.status}`;
+      data?.error?.message || `OpenRouter API returned HTTP ${response.status} for ${url}`;
     throw new Error(reason);
   }
 
-  const candidate = data?.candidates?.[0];
-  const content = (candidate?.content?.parts || [])
-    .map((part) => part?.text || "")
-    .filter(Boolean)
-    .join("")
-    .trim();
-  if (!content) {
-    const reason =
-      candidate?.finishReason ||
-      data?.promptFeedback?.blockReason ||
-      "empty response";
-    throw new Error(`Gemini returned no reply (${reason})`);
-  }
+  const content = String(
+    data?.output_text ||
+      data?.output?.[0]?.content?.[0]?.text ||
+      data?.choices?.[0]?.message?.content ||
+      "",
+  ).trim();
+  if (!content) throw new Error("OpenRouter returned no reply");
 
   return parseAssistantOutput(content);
 }
+
+export const generateGeminiReply = generateOpenRouterReply;
+export const generateMetaReply = generateOpenRouterReply;
+export const generateNvidiaReply = generateOpenRouterReply;
+export const generateApinexReply = generateOpenRouterReply;
 
 function truncate(value, limit) {
   const text = String(value ?? "").trim();
@@ -412,8 +400,7 @@ export function formatOwnerAlert({
   sendResult,
   context,
 }) {
-  const name =
-    context?.client?.name || record?.senderName || "WhatsApp user";
+  const name = context?.client?.name || record?.senderName || "WhatsApp user";
   const phone = record?.from ? `+${record.from}` : "phone number hidden";
   const chatRef =
     record?.chatId && record.chatId !== `${record.from || ""}@s.whatsapp.net`
@@ -431,7 +418,7 @@ export function formatOwnerAlert({
     `Message: ${truncate(message, 1200)}`,
     `Action needed: ${truncate(
       result?.actionSummary || "Support follow-up required",
-      500
+      500,
     )}`,
     `Suggested reply: ${truncate(result?.reply || "", 1200)}`,
     replyStatus,
@@ -478,7 +465,7 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
     };
     console.warn(
       "WHATSAPP_CARE_NOTIFY_NUMBER is missing or invalid; team escalation not sent:",
-      "\n" + alertText
+      "\n" + alertText,
     );
     try {
       await WhatsAppCareMessage.create({
@@ -501,13 +488,13 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
   const maskedNumber = maskPhoneNumber(notifyNumber);
   if (sendResultOwner.sent) {
     console.log(
-      `WhatsApp team escalation sent to ${maskedNumber} (message ${sendResultOwner.messageId || "unknown"})`
+      `WhatsApp team escalation sent to ${maskedNumber} (message ${sendResultOwner.messageId || "unknown"})`,
     );
   } else {
     console.warn(
       `WhatsApp owner escalation to ${maskedNumber} not sent:`,
       sendResultOwner.error,
-      "\n" + alertText
+      "\n" + alertText,
     );
   }
   lastTeamAlert = {
@@ -597,7 +584,7 @@ export async function handleInboundWhatsAppMessage(record) {
     (error) => {
       console.warn("Could not load WhatsApp care history:", error.message);
       return [];
-    }
+    },
   );
   const context = await buildClientContext(record);
 
@@ -614,7 +601,7 @@ export async function handleInboundWhatsAppMessage(record) {
     };
   } else {
     try {
-      result = await generateGeminiReply({ text, history, context });
+      result = await generateOpenRouterReply({ text, history, context });
     } catch (error) {
       console.error("WhatsApp AI assistant error:", error.message);
       result = {
@@ -666,7 +653,7 @@ export async function handleInboundWhatsAppMessages(records = []) {
     } catch (error) {
       console.error(
         `WhatsApp assistant failed for ${record?.messageId || "unknown message"}:`,
-        error
+        error,
       );
     }
   }

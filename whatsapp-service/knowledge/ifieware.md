@@ -1,6 +1,6 @@
 # ifieware Help & Knowledge Base
 
-> This Markdown file is the source of truth for the ifieware Care WhatsApp assistant. The assistant retrieves the most relevant sections for each incoming message and passes them to Gemini. Update this file to add or correct help content.
+> This Markdown file is the source of truth for the ifieware Care WhatsApp assistant. The assistant retrieves the most relevant sections for each incoming message and passes them to OpenRouter. Update this file to add or correct help content.
 
 ## Overview
 

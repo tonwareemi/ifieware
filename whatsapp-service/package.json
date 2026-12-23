@@ -2,7 +2,7 @@
   "name": "ifieware-whatsapp-service",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone Baileys WhatsApp + Gemini AI customer-care and appointment reminder service for ifieware",
+  "description": "Standalone Baileys WhatsApp + OpenRouter AI customer-care and appointment reminder service for ifieware",
   "main": "index.js",
   "scripts": {
     "dev": "node index.js",
