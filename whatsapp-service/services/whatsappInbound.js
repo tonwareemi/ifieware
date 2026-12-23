@@ -1,5 +1,5 @@
 import { getContentType, normalizeMessageContent } from "@whiskeysockets/baileys";
-import WhatsAppInboundMessage from "../models/WhatsAppInboundMessage.js";
+import { prisma } from "../lib/prisma.js";
 import { normalizePhoneNumber } from "./whatsappPhone.js";
 import { handleInboundWhatsAppMessages } from "./whatsappAssistant.js";
 
@@ -154,14 +154,23 @@ export function normalizeBaileysMessage(rawMessage) {
 
 async function saveInboundMessage(record) {
   try {
-    const result = await WhatsAppInboundMessage.updateOne(
-      { messageId: record.messageId },
-      { $setOnInsert: { ...record, receivedAt: new Date() } },
-      { upsert: true }
-    );
-    return result.upsertedCount > 0;
+    await prisma.whatsAppInboundMessage.create({
+      data: {
+        messageId: record.messageId,
+        chatId: record.chatId,
+        from: record.from,
+        senderName: record.senderName,
+        type: record.type,
+        text: record.text,
+        message: record.message,
+        timestampUnix: record.timestampUnix,
+        timestamp: record.timestamp,
+        receivedAt: new Date(),
+      },
+    });
+    return true;
   } catch (error) {
-    if (error?.code === 11000) return false;
+    if (error.code === "P2002") return false;
     throw error;
   }
 }

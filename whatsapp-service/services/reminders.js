@@ -1,5 +1,5 @@
-import Appointment from "../models/Appointment.js";
-import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
+import { prisma } from "../lib/prisma.js";
+import { DEFAULT_SETTINGS, normalizeSettings } from "../lib/settings.js";
 import { getWhatsAppStatus, sendWhatsAppMessage } from "./whatsapp.js";
 import { resolveAppointmentPhone } from "./contacts.js";
 import { appointmentStartDate } from "./cancellationRules.js";
@@ -121,21 +121,27 @@ export async function processDueWhatsAppReminders(now = new Date()) {
     ]),
   ];
 
-  const candidates = await Appointment.find({
-    status: "scheduled",
-    date: { $in: dateKeys },
-    $or: [
-      { reminder24hWhatsAppSentAt: null },
-      { reminder1hSentAt: null },
-    ],
+  const candidates = await prisma.appointment.findMany({
+    where: {
+      status: "scheduled",
+      date: { in: dateKeys },
+      OR: [
+        { reminder24hWhatsAppSentAt: null },
+        { reminder1hSentAt: null },
+      ],
+    },
   });
 
   const result = { sent: 0, sent24h: 0, sent1h: 0, checked: candidates.length };
   if (!candidates.length) return result;
 
   const userIds = [...new Set(candidates.map((appt) => appt.userId))];
-  const settingsList = await Settings.find({ userId: { $in: userIds } }).lean();
-  const settingsByUser = new Map(settingsList.map((s) => [s.userId, s]));
+  const settingsList = await prisma.settings.findMany({
+    where: { userId: { in: userIds } },
+  });
+  const settingsByUser = new Map(
+    settingsList.map((settings) => [settings.userId, normalizeSettings(settings)]),
+  );
 
   for (const appt of candidates) {
     const settings = settingsByUser.get(appt.userId);
@@ -154,36 +160,35 @@ export async function processDueWhatsAppReminders(now = new Date()) {
 
     for (const window of dueWindows) {
       const claimedAt = new Date();
-      const claimed = await Appointment.findOneAndUpdate(
-        {
-          _id: appt._id,
+      const claimed = await prisma.appointment.updateMany({
+        where: {
+          id: appt.id,
           status: "scheduled",
           [window.sentAtField]: null,
         },
-        { $set: { [window.sentAtField]: claimedAt } },
-        { new: true }
-      );
-      if (!claimed) continue;
+        data: { [window.sentAtField]: claimedAt },
+      });
+      if (claimed.count !== 1) continue;
 
-      const message = buildWhatsAppReminderMessage(claimed, window.key);
+      const message = buildWhatsAppReminderMessage(appt, window.key);
       const sendResult = await sendWhatsAppMessage(phone, message);
       if (sendResult.sent) {
         result.sent += 1;
         if (window.key === "24h") result.sent24h += 1;
         else result.sent1h += 1;
         console.log(
-          `Sent ${window.label} WhatsApp reminder for appointment ${claimed.id}`
+          `Sent ${window.label} WhatsApp reminder for appointment ${appt.id}`
         );
       } else {
         console.warn(
-          `${window.label} WhatsApp reminder not sent for ${claimed.id}:`,
+          `${window.label} WhatsApp reminder not sent for ${appt.id}:`,
           sendResult.error
         );
         // Release the claim so a later sweep can retry.
-        await Appointment.updateOne(
-          { _id: claimed._id, [window.sentAtField]: claimedAt },
-          { $set: { [window.sentAtField]: null } }
-        );
+        await prisma.appointment.updateMany({
+          where: { id: appt.id, [window.sentAtField]: claimedAt },
+          data: { [window.sentAtField]: null },
+        });
       }
     }
   }

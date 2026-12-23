@@ -1,7 +1,4 @@
-import Appointment from "../models/Appointment.js";
-import Client from "../models/Client.js";
-import User from "../models/User.js";
-import WhatsAppCareMessage from "../models/WhatsAppCareMessage.js";
+import { prisma } from "../lib/prisma.js";
 import { canClientCancel } from "./cancellationRules.js";
 import { getAllKnowledgeText, retrieveKnowledge } from "./knowledgeBase.js";
 import { normalizePhoneNumber } from "./whatsappPhone.js";
@@ -229,6 +226,18 @@ function serializeAppointmentForAssistant(appt, vendorName, now = new Date()) {
 
 export { serializeAppointmentForAssistant };
 
+function parseJsonValue(value, fallback) {
+  if (value === null || value === undefined) return fallback;
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  }
+  return value;
+}
+
 async function buildClientContext(record, now = new Date()) {
   const context = {
     today: now.toISOString(),
@@ -240,41 +249,67 @@ async function buildClientContext(record, now = new Date()) {
   const digits = normalizePhoneNumber(record.from);
   if (digits.length < 8) return context;
 
-  const core = digits.length >= 10 ? digits.slice(-10) : digits;
-  const pattern = core.split("").join("\\D*");
-
   let client = null;
+  let clientIdValue = "";
+
   try {
-    const candidates = await Client.find({
-      phone: { $regex: pattern },
-    })
-      .limit(20)
-      .lean();
+    const candidates = await prisma.$queryRaw`
+      SELECT id, email, name, picture, phone
+      FROM clients
+      WHERE regexp_replace(phone, '[^0-9]', '', 'g') = ${digits}
+      LIMIT 20
+    `;
     client =
       candidates.find(
         (candidate) => normalizePhoneNumber(candidate.phone) === digits,
       ) || null;
+    clientIdValue = client?.id || "";
   } catch (error) {
     console.warn("Client lookup for WhatsApp assistant failed:", error.message);
   }
 
-  const appointmentQuery = [];
-  if (client?.id) appointmentQuery.push({ clientId: client.id });
-  appointmentQuery.push({ phone: { $regex: pattern } });
-
   try {
-    const candidates = await Appointment.find({ $or: appointmentQuery })
-      .sort({ date: -1, time: -1 })
-      .limit(30)
-      .lean();
-    const matched = candidates.filter((appt) => {
-      if (client?.id && appt.clientId === client.id) return true;
-      return normalizePhoneNumber(appt.phone) === digits;
-    });
+    const rows = await prisma.$queryRaw`
+      SELECT
+        id,
+        "userId",
+        "clientId",
+        title,
+        "date",
+        "time",
+        duration,
+        "client",
+        email,
+        phone,
+        "type",
+        color,
+        notes,
+        status,
+        "reminder24hSentAt",
+        "reminder24hWhatsAppSentAt",
+        "reminder1hSentAt",
+        services::text AS services,
+        payment::text AS payment
+      FROM appointments
+      WHERE "clientId" = ${clientIdValue}
+        OR regexp_replace(phone, '[^0-9]', '', 'g') = ${digits}
+      ORDER BY "date" DESC, "time" DESC
+      LIMIT 30
+    `;
+    const matched = rows
+      .map((appt) => ({
+        ...appt,
+        services: parseJsonValue(appt.services, []),
+        payment: parseJsonValue(appt.payment, {}),
+      }))
+      .filter((appt) => {
+        if (client?.id && appt.clientId === client.id) return true;
+        return normalizePhoneNumber(appt.phone) === digits;
+      });
     const seen = new Set();
     const appts = matched
       .filter((appt) => {
-        const key = String(appt._id);
+        const key = String(appt.id);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -283,7 +318,9 @@ async function buildClientContext(record, now = new Date()) {
 
     if (appts.length) {
       const vendorIds = [...new Set(appts.map((appt) => appt.userId))];
-      const vendors = await User.find({ id: { $in: vendorIds } }).lean();
+      const vendors = await prisma.user.findMany({
+        where: { id: { in: vendorIds } },
+      });
       const vendorNames = new Map(
         vendors.map((vendor) => [vendor.id, vendor.username]),
       );
@@ -312,14 +349,15 @@ async function buildClientContext(record, now = new Date()) {
 }
 
 async function loadHistory(contactKey, excludeMessageId) {
-  const rows = await WhatsAppCareMessage.find({
-    contactKey,
-    $or: [{ kind: "inbound" }, { kind: "reply", delivered: { $ne: false } }],
-    ...(excludeMessageId ? { messageId: { $ne: excludeMessageId } } : {}),
-  })
-    .sort({ _id: -1 })
-    .limit(MAX_HISTORY_MESSAGES)
-    .lean();
+  const rows = await prisma.whatsAppCareMessage.findMany({
+    where: {
+      contactKey,
+      OR: [{ kind: "inbound" }, { kind: "reply", delivered: { not: false } }],
+      ...(excludeMessageId ? { messageId: { not: excludeMessageId } } : {}),
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MAX_HISTORY_MESSAGES,
+  });
   return rows.reverse();
 }
 
@@ -468,7 +506,7 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
       "\n" + alertText,
     );
     try {
-      await WhatsAppCareMessage.create({
+      await prisma.whatsAppCareMessage.create({
         contactKey,
         kind: "owner_alert",
         direction: "out",
@@ -508,7 +546,7 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
   };
 
   try {
-    await WhatsAppCareMessage.create({
+    await prisma.whatsAppCareMessage.create({
       contactKey,
       kind: "owner_alert",
       direction: "out",
@@ -543,7 +581,7 @@ async function sendClientReply(record, message) {
 
 async function saveCareMessage(data) {
   try {
-    await WhatsAppCareMessage.create(data);
+    await prisma.whatsAppCareMessage.create(data);
   } catch (error) {
     if (error?.code === 11000) return;
     console.warn("Could not save WhatsApp care message:", error.message);
@@ -564,7 +602,7 @@ export async function handleInboundWhatsAppMessage(record) {
   // Atomically claim the incoming message so duplicate deliveries or retries
   // cannot trigger duplicate AI replies.
   try {
-    await WhatsAppCareMessage.create({
+    await prisma.whatsAppCareMessage.create({
       contactKey,
       kind: "inbound",
       direction: "in",

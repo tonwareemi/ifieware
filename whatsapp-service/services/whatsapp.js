@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { normalizePhoneNumber, toWhatsAppJid } from "./whatsappPhone.js";
-import { useMongoAuthState } from "./whatsappAuthState.js";
+import { usePostgresAuthState } from "./whatsappAuthState.js";
 
 const SERVICE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const rawAuthDir = process.env.WA_AUTH_DIR || "wa_auth";
@@ -101,17 +101,23 @@ function describeSendError(error) {
 }
 
 // Render disks are ephemeral unless a persistent disk is attached, so on
-// Render credentials go to MongoDB. Locally the existing wa_auth folder
+// Render credentials go to PostgreSQL. Locally the existing wa_auth folder
 // session is preserved.
-function shouldUseMongoAuth() {
-  if (AUTH_STORAGE === "mongo") return true;
+function shouldUsePostgresAuth() {
+  if (AUTH_STORAGE === "postgres") return true;
   if (AUTH_STORAGE === "file") return false;
+  if (AUTH_STORAGE === "mongo") {
+    console.warn(
+      "WHATSAPP_AUTH_STORAGE=mongo is no longer supported; using PostgreSQL."
+    );
+    return true;
+  }
   return Boolean(process.env.RENDER || process.env.VERCEL);
 }
 
 async function loadAuthState() {
-  if (shouldUseMongoAuth()) {
-    return useMongoAuthState();
+  if (shouldUsePostgresAuth()) {
+    return usePostgresAuthState();
   }
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   return {
@@ -153,7 +159,7 @@ export function getWhatsAppStatus() {
     qrPending: !connected && Boolean(lastQr),
     qrGeneratedAt: lastQrAt,
     connectedAt,
-    authStorage: shouldUseMongoAuth() ? "mongodb" : "file",
+    authStorage: shouldUsePostgresAuth() ? "postgres" : "file",
     linkedNumber: linkedIdentity.ownNumber
       ? maskNumber(linkedIdentity.ownNumber)
       : null,

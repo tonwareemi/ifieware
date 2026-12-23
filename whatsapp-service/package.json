@@ -7,20 +7,29 @@
   "scripts": {
     "dev": "node index.js",
     "start": "node index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "prisma:generate": "prisma generate",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:dev": "prisma migrate dev",
+    "db:prepare": "prisma generate && prisma migrate deploy",
+    "migrate:mongo": "node scripts/migrate-mongo-to-prisma.js"
   },
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@prisma/client": "^6.19.3",
     "@whiskeysockets/baileys": "^6.7.11",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "mongoose": "^8.24.2",
     "pino": "^7.11.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0"
+  },
+  "devDependencies": {
+    "mongodb": "^7.10.1",
+    "prisma": "^6.19.3"
   }
 }

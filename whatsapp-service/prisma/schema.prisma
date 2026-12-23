@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Client {
+  id        String   @id
+  email     String
+  name      String   @default("")
+  picture   String   @default("")
+  phone     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([phone])
+  @@map("clients")
+}
+
+model User {
+  id           String   @id
+  username     String
+  email        String
+  phoneNumber  String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([email])
+  @@map("users")
+}
+
+model Appointment {
+  id                        String   @id
+  userId                    String
+  clientId                  String?
+  title                     String
+  date                      String
+  time                      String
+  duration                  Int
+  client                    String
+  email                     String
+  phone                     String   @default("")
+  type                      String
+  color                     String
+  notes                     String   @default("")
+  status                    String   @default("scheduled")
+  reminder24hSentAt         DateTime?
+  reminder24hWhatsAppSentAt DateTime?
+  reminder1hSentAt          DateTime?
+  services                  Json?
+  payment                   Json?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([status, date])
+  @@map("appointments")
+}
+
+model Settings {
+  userId         String   @id
+  bookingMode    String   @default("booking")
+  minNoticeDays  Int      @default(2)
+  services       Json?
+  notifications  Json?
+  payments       Json?
+  payout         Json?
+  availability   Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("settings")
+}
+
+model WhatsAppAuthState {
+  key        String   @id
+  value      String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("whatsapp_auth_states")
+}
+
+model WhatsAppInboundMessage {
+  messageId      String   @id
+  chatId         String?
+  from           String?
+  senderName     String?
+  type           String?
+  text           String   @default("")
+  message        Json
+  timestampUnix  Int?
+  timestamp      DateTime?
+  receivedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([chatId])
+  @@index([from])
+  @@map("whatsapp_inbound_messages")
+}
+
+model WhatsAppCareMessage {
+  id                String    @id @default(cuid())
+  contactKey        String
+  kind              String
+  direction         String
+  chatId            String?
+  from              String?
+  to                String?
+  text              String    @default("")
+  messageId         String?   @unique
+  replyToMessageId  String?
+  requiresAction    Boolean?
+  actionSummary     String?
+  actionPriority    String?
+  delivered         Boolean?
+  deliveryError     String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([contactKey])
+  @@index([replyToMessageId])
+  @@map("whatsapp_care_messages")
+}

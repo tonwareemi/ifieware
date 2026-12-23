@@ -1,6 +1,6 @@
 import "./env.js";
 import app from "./app.js";
-import { connectDatabase } from "./db.js";
+import { connectDatabase, disconnectDatabase } from "./db.js";
 import {
   connectWhatsApp,
   setIncomingMessageHandler,
@@ -32,7 +32,10 @@ const server = app.listen(PORT, () => {
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, () => {
     console.log(`Received ${signal}, shutting down WhatsApp service...`);
-    server.close(() => process.exit(0));
+    server.close(async () => {
+      await disconnectDatabase();
+      process.exit(0);
+    });
     setTimeout(() => process.exit(0), 5000).unref();
   });
 }

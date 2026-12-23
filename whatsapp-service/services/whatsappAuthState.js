@@ -1,36 +1,41 @@
 import { BufferJSON, WAProto, initAuthCreds } from "@whiskeysockets/baileys";
-import WhatsAppAuthState from "../models/WhatsAppAuthState.js";
+import { prisma } from "../lib/prisma.js";
 
 async function writeData(key, data) {
-  await WhatsAppAuthState.updateOne(
-    { key },
-    { $set: { value: JSON.stringify(data, BufferJSON.replacer) } },
-    { upsert: true }
-  );
+  const value = JSON.stringify(data, BufferJSON.replacer);
+  await prisma.whatsAppAuthState.upsert({
+    where: { key },
+    update: { value },
+    create: { key, value },
+  });
 }
 
 async function readData(key) {
-  const doc = await WhatsAppAuthState.findOne({ key }).lean();
-  if (!doc?.value) return null;
+  const row = await prisma.whatsAppAuthState.findUnique({ where: { key } });
+  if (!row?.value) return null;
   try {
-    return JSON.parse(doc.value, BufferJSON.reviver);
+    return JSON.parse(row.value, BufferJSON.reviver);
   } catch {
     return null;
   }
 }
 
 async function removeData(key) {
-  await WhatsAppAuthState.deleteOne({ key });
+  try {
+    await prisma.whatsAppAuthState.delete({ where: { key } });
+  } catch (error) {
+    if (error.code !== "P2025") throw error;
+  }
 }
 
-export async function clearMongoAuthState() {
-  await WhatsAppAuthState.deleteMany({});
+export async function clearPostgresAuthState() {
+  await prisma.whatsAppAuthState.deleteMany({});
 }
 
 // Drop-in replacement for Baileys' useMultiFileAuthState that stores the auth
-// state in MongoDB. Used on Render (and other ephemeral filesystems) so the
-// linked WhatsApp session survives restarts and redeploys.
-export async function useMongoAuthState() {
+// state in PostgreSQL via Prisma. Used on Render (and other ephemeral
+// filesystems) so the linked WhatsApp session survives restarts and redeploys.
+export async function usePostgresAuthState() {
   let creds = await readData("creds");
   if (!creds) {
     creds = initAuthCreds();
@@ -67,6 +72,6 @@ export async function useMongoAuthState() {
   return {
     state: { creds, keys },
     saveCreds: () => writeData("creds", creds),
-    clear: clearMongoAuthState,
+    clear: clearPostgresAuthState,
   };
 }
