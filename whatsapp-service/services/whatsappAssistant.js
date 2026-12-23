@@ -3,10 +3,14 @@ import Client from "../models/Client.js";
 import User from "../models/User.js";
 import WhatsAppCareMessage from "../models/WhatsAppCareMessage.js";
 import { canClientCancel } from "./cancellationRules.js";
+import {
+  getAllKnowledgeText,
+  retrieveKnowledge,
+  toPlainKnowledgeText,
+} from "./knowledgeBase.js";
 import { normalizePhoneNumber } from "./whatsappPhone.js";
 import { sendWhatsAppJidMessage, sendWhatsAppMessage } from "./whatsapp.js";
 
-export const DEFAULT_CARE_NOTIFY_NUMBER = "2348162191284";
 export const CARE_FALLBACK_REPLY =
   "Thanks for contacting ifieware support. I couldn't check that automatically right now, so I've passed your message to our team. Someone will follow up with you here shortly.";
 
@@ -22,29 +26,20 @@ function frontendUrl() {
   );
 }
 
-function appKnowledge() {
-  return `
-ifieware is a booking and scheduling platform. Vendors (service providers) get a public booking page, manage availability and services, and receive bookings. Clients sign in with Google to book and manage appointments.
+function buildCareSystemPrompt(context, knowledgeText) {
+  const knowledge =
+    typeof knowledgeText === "string"
+      ? knowledgeText.trim()
+      : getAllKnowledgeText().trim();
+  const knowledgeBlock =
+    knowledge ||
+    "(No relevant help sections were retrieved. Do not invent an answer; if the answer is not in CONTEXT, escalate to the support team.)";
 
-Key facts:
-- Vendors can sign in with email/password or Google at ${frontendUrl()}. Clients sign in with Google at ${frontendUrl()}.
-- Vendors configure booking mode ("booking" with priced services and a cart, or "meeting"), services, availability, minimum notice days (default 2 days), 24-hour email/WhatsApp reminders, and whether payment is required.
-- Payments are processed in NGN through Paystack. When a vendor requires payment, the client pays the service amount plus Paystack transaction and transfer fees at checkout. The platform fee is 1.5%, deducted from the vendor's payout.
-- After successful payment, the client receives a 6-digit verification code by email and by WhatsApp when a phone number is available. The client gives this code to the vendor at the appointment. The vendor enters the code to verify the appointment, which triggers the vendor's payout to their verified bank account.
-- If the vendor does not verify the code within 1 hour after the appointment start time, the appointment is automatically refunded.
-- Clients can cancel appointments from their client account (Google sign-in) before the appointment start time. Paid cancellations trigger a refund of what the client paid minus the Paystack transfer fee. A failed refund can be retried from the client account.
-- Appointments can only be cancelled before their start time. If a vendor already verified the code (payout pending/completed), the client should contact the vendor or support.
-- Vendors need a verified payout bank account in Settings before code verification and payouts work.
-- The app includes a vendor dashboard, client account page, booking pages, an admin console, email/WhatsApp reminders, and booking management.
-- Users can reach support through this WhatsApp chat or the "Chat with us" button on the website (${frontendUrl()}).
-`.trim();
-}
-
-function buildCareSystemPrompt(context) {
   return `
 You are "ifieware Care", the WhatsApp customer-care assistant for the ifieware booking platform.
 
-Answer the client's question about the app using APP KNOWLEDGE and CONTEXT below.
+Answer the client's question about the app using the retrieved APP KNOWLEDGE and CONTEXT below. APP KNOWLEDGE is retrieved from the service's Markdown help guide for this specific message. Use it dynamically to answer the client's actual question in your own words; do not dump or copy sections verbatim.
+
 Rules:
 - Only use facts from APP KNOWLEDGE and CONTEXT. Never invent policies, prices, dates, statuses, or actions.
 - Use CONTEXT to answer questions about this client's own appointments/account. If CONTEXT has no matching appointment, say you cannot find one linked to this WhatsApp number and offer support follow-up if they need account-specific help.
@@ -61,7 +56,7 @@ Rules:
 Return JSON only with keys: reply (string), requires_action (boolean), action_summary (string), priority ("low"|"normal"|"high").
 
 APP KNOWLEDGE:
-${appKnowledge()}
+${knowledgeBlock}
 
 CONTEXT:
 ${JSON.stringify(context)}
@@ -298,6 +293,11 @@ export async function generateGeminiReply({ text, history, context }) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
 
+  const retrieved = retrieveKnowledge(text, history);
+  if (retrieved.error) {
+    console.warn("WhatsApp knowledge base retrieval skipped:", retrieved.error);
+  }
+
   const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   const baseUrl = (
     process.env.GEMINI_API_BASE_URL || DEFAULT_GEMINI_BASE_URL
@@ -309,7 +309,7 @@ export async function generateGeminiReply({ text, history, context }) {
 
   const body = {
     systemInstruction: {
-      parts: [{ text: buildCareSystemPrompt(context) }],
+      parts: [{ text: buildCareSystemPrompt(context, retrieved.text) }],
     },
     contents: buildGeminiContents(history, text),
     generationConfig: {
@@ -417,9 +417,15 @@ export function formatOwnerAlert({
   ].join("\n");
 }
 
+export function getCareNotifyNumber() {
+  const raw = String(process.env.WHATSAPP_CARE_NOTIFY_NUMBER || "").trim();
+  if (!raw) return "";
+  const digits = normalizePhoneNumber(raw);
+  if (digits.length < 8 || digits.length > 15) return "";
+  return digits;
+}
+
 async function notifyOwner({ record, text, result, sendResult, context }) {
-  const notifyNumber =
-    process.env.WHATSAPP_CARE_NOTIFY_NUMBER || DEFAULT_CARE_NOTIFY_NUMBER;
   const alertText = formatOwnerAlert({
     record,
     text,
@@ -428,6 +434,32 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
     context,
   });
   const contactKey = record.from || record.chatId || record.messageId;
+  const notifyNumber = getCareNotifyNumber();
+
+  if (!notifyNumber) {
+    console.warn(
+      "WHATSAPP_CARE_NOTIFY_NUMBER is missing or invalid; team escalation not sent:",
+      "\n" + alertText
+    );
+    try {
+      await WhatsAppCareMessage.create({
+        contactKey,
+        kind: "owner_alert",
+        direction: "out",
+        to: null,
+        text: alertText,
+        replyToMessageId: record.messageId,
+        delivered: false,
+        deliveryError: "WHATSAPP_CARE_NOTIFY_NUMBER is not configured",
+      });
+    } catch (error) {
+      console.warn("Could not log owner alert:", error.message);
+    }
+    return {
+      sent: false,
+      error: "WHATSAPP_CARE_NOTIFY_NUMBER is not configured",
+    };
+  }
 
   const sendResultOwner = await sendWhatsAppMessage(notifyNumber, alertText);
   if (!sendResultOwner.sent) {
@@ -443,7 +475,7 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
       contactKey,
       kind: "owner_alert",
       direction: "out",
-      to: normalizePhoneNumber(notifyNumber) || notifyNumber,
+      to: notifyNumber,
       text: alertText,
       replyToMessageId: record.messageId,
       delivered: !!sendResultOwner.sent,
@@ -454,6 +486,7 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
   } catch (error) {
     console.warn("Could not log owner alert:", error.message);
   }
+  return sendResultOwner;
 }
 
 async function sendClientReply(record, message) {
@@ -478,6 +511,29 @@ async function saveCareMessage(data) {
     if (error?.code === 11000) return;
     console.warn("Could not save WhatsApp care message:", error.message);
   }
+}
+
+// When Gemini is unavailable, still answer with the most relevant section from
+// the Markdown help guide before escalating to the support team.
+export function buildFallbackReply(text, history = []) {
+  const retrieved = retrieveKnowledge(text, history);
+  const helpfulSections = retrieved.sections
+    .filter((section) => !/^overview$/i.test(section.heading))
+    .slice(0, 2)
+    .map((section) => {
+      const content = toPlainKnowledgeText(section);
+      return content ? `${section.heading}:\n${content}` : "";
+    })
+    .filter(Boolean);
+  if (!helpfulSections.length) return CARE_FALLBACK_REPLY;
+
+  let excerpt = helpfulSections.join("\n\n");
+  const maxChars = 900;
+  if (excerpt.length > maxChars) {
+    excerpt =
+      excerpt.slice(0, maxChars).replace(/\s+\S*$/, "").trimEnd() + "...";
+  }
+  return `${CARE_FALLBACK_REPLY}\n\nWhile you wait, here is what our help guide says:\n${excerpt}`;
 }
 
 export async function handleInboundWhatsAppMessage(record) {
@@ -535,7 +591,7 @@ export async function handleInboundWhatsAppMessage(record) {
     } catch (error) {
       console.error("WhatsApp AI assistant error:", error.message);
       result = {
-        reply: CARE_FALLBACK_REPLY,
+        reply: buildFallbackReply(text, history),
         requiresAction: true,
         actionSummary:
           "AI assistant could not answer automatically; please follow up with the client.",

@@ -6,6 +6,7 @@ import {
   extractInboundText,
   formatOwnerAlert,
   generateGeminiReply,
+  getCareNotifyNumber,
   parseAssistantOutput,
   serializeAppointmentForAssistant,
 } from "./whatsappAssistant.js";
@@ -228,7 +229,11 @@ test("calls the Gemini API with system context and parses the reply", async () =
     );
     assert.equal(calls[0].options.headers["x-goog-api-key"], "test-gemini-key");
     const body = JSON.parse(calls[0].options.body);
-    assert.match(body.systemInstruction.parts[0].text, /ifieware Care/);
+    const systemPrompt = body.systemInstruction.parts[0].text;
+    assert.match(systemPrompt, /ifieware Care/);
+    assert.match(systemPrompt, /APP KNOWLEDGE/);
+    assert.match(systemPrompt, /Cancellations and refunds/);
+    assert.match(systemPrompt, /retry refund/);
     assert.equal(body.generationConfig.responseMimeType, "application/json");
     assert.deepEqual(body.contents, [
       {
@@ -272,4 +277,24 @@ test("serializes client appointments without sensitive payment fields", () => {
   assert.equal(appointment.canClientCancel, true);
   assert.equal("codeHash" in appointment, false);
   assert.equal("codeEncrypted" in appointment, false);
+});
+
+test("resolves the team escalation WhatsApp number only from the env", () => {
+  const original = process.env.WHATSAPP_CARE_NOTIFY_NUMBER;
+  try {
+    process.env.WHATSAPP_CARE_NOTIFY_NUMBER = "+234 801 234 5678";
+    assert.equal(getCareNotifyNumber(), "2348012345678");
+
+    process.env.WHATSAPP_CARE_NOTIFY_NUMBER = "08012345678";
+    assert.equal(getCareNotifyNumber(), "2348012345678");
+
+    delete process.env.WHATSAPP_CARE_NOTIFY_NUMBER;
+    assert.equal(getCareNotifyNumber(), "");
+
+    process.env.WHATSAPP_CARE_NOTIFY_NUMBER = "not-a-number";
+    assert.equal(getCareNotifyNumber(), "");
+  } finally {
+    if (original === undefined) delete process.env.WHATSAPP_CARE_NOTIFY_NUMBER;
+    else process.env.WHATSAPP_CARE_NOTIFY_NUMBER = original;
+  }
 });

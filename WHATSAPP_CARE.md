@@ -14,7 +14,7 @@ example a booking verification code or a vendor alert), using
 ```
 backend (main API) ──HTTP POST /send──▶ whatsapp-service (Render)
                                           ├─ Baileys socket ↔ WhatsApp
-                                          ├─ Gemini AI customer care
+                                          ├─ Gemini AI + Markdown help guide
                                           └─ Reminder sweep (24h + 1h)
 ```
 
@@ -32,18 +32,24 @@ backend (main API) ──HTTP POST /send──▶ whatsapp-service (Render)
 2. **Replies to clients and the owner with Gemini.** Incoming direct messages
    are stored in `WhatsAppInboundMessage` and handled by
    `whatsappAssistant.js`:
-   - Informational questions about ifieware are answered directly on WhatsApp.
-   - Messages needing a human action get a "team will follow up" reply, and an
-     escalation WhatsApp message is sent to `WHATSAPP_CARE_NOTIFY_NUMBER` with
-     the client's details, the message, and the recommended action.
-   - Gemini receives app knowledge plus the matching client's profile and
-     recent appointments (looked up by phone number; verification codes and
-     internal payment secrets are never included).
+   - Informational questions about ifieware are answered dynamically by Gemini
+     directly on WhatsApp.
+   - For every message, relevant sections are retrieved from
+     `knowledge/ifieware.md` (the Markdown help guide) and included in
+     Gemini's prompt along with the matching client's profile and recent
+     appointments (looked up by phone number; verification codes and internal
+     payment secrets are never included).
+   - Messages needing a human action get a "team will follow up" reply, and the
+     server sends an "ACTION REQUIRED" WhatsApp message to the team number in
+     `WHATSAPP_CARE_NOTIFY_NUMBER` with the client's details, the message, and
+     the recommended action. This also happens when Gemini is unavailable or a
+     client sends media the assistant cannot read.
    - Groups, status broadcasts, the account's own messages, reactions,
      stickers, and duplicates are ignored. Unreadable attachments are
      acknowledged and escalated.
-   - If Gemini is missing or fails, the client gets a fallback "passed to our
-     team" reply and the owner gets a high-priority escalation.
+   - If Gemini is missing or fails, the client gets the "passed to our team"
+     fallback reply plus the most relevant excerpt from the Markdown guide when
+     one matches, and the owner gets a high-priority escalation.
 3. **Sends automatic appointment reminders.** Every minute
    (`WHATSAPP_REMINDER_SWEEP_MS`) the service checks scheduled appointments
    and sends WhatsApp reminders:
@@ -64,6 +70,28 @@ backend (main API) ──HTTP POST /send──▶ whatsapp-service (Render)
 4. **Sends messages requested by the main backend.** `POST /send` accepts
    `{ to, message }` (phone) or `{ chatId, message }` (Baileys JID) and is
    used for booking codes, vendor alerts, and manual reminders.
+
+## Customer-care knowledge base
+
+The assistant's source of truth is
+[`whatsapp-service/knowledge/ifieware.md`](whatsapp-service/knowledge/ifieware.md),
+a Markdown help guide. Edit that file to add or correct policies, fees,
+booking/payment steps, troubleshooting answers, and other support content; no
+code changes are needed.
+
+- On each incoming message, `services/knowledgeBase.js` tokenizes the message
+  and recent conversation history, scores the Markdown sections, and retrieves
+  up to 6 relevant sections (capped at about 8,500 characters) for Gemini's
+  system prompt.
+- `{{FRONTEND_URL}}` in the Markdown is replaced with the configured
+  `FRONTEND_URL`.
+- The file is cached by modification time and reloaded when it changes. On
+  Render, commit changes to the file and redeploy the service.
+- To use a different Markdown file (for example outside the repo), set
+  `WHATSAPP_KNOWLEDGE_FILE` (relative to `whatsapp-service/` unless absolute).
+- If no section matches and Gemini is unavailable, the service still sends the
+  "passed to our team" fallback and escalates to the owner.
+- Keep the file free of secrets, verification codes, or internal credentials.
 
 ## Deploying the WhatsApp service on Render
 
@@ -104,7 +132,8 @@ FRONTEND_URL=https://your-frontend
 WHATSAPP_SERVICE_TOKEN=your-long-random-secret
 GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
-WHATSAPP_CARE_NOTIFY_NUMBER=2348162191284
+WHATSAPP_KNOWLEDGE_FILE=./knowledge/ifieware.md
+WHATSAPP_CARE_NOTIFY_NUMBER=<team WhatsApp number with country code>
 WHATSAPP_CARE_ENABLED=true
 WHATSAPP_AUTH_STORAGE=auto
 WHATSAPP_REMINDERS_ENABLED=true
@@ -180,6 +209,10 @@ Useful environment options for the WhatsApp service:
 - `WHATSAPP_AUTH_STORAGE=auto|mongo|file` — where Baileys credentials are stored.
   `auto` uses MongoDB when `RENDER` is set, otherwise files in `WA_AUTH_DIR`.
 - `WHATSAPP_CARE_ENABLED=false` — disable automatic Gemini replies/escalations.
+- `WHATSAPP_KNOWLEDGE_FILE=./knowledge/ifieware.md` — Markdown help guide the
+  assistant retrieves answers from.
+- `WHATSAPP_CARE_NOTIFY_NUMBER` — required team WhatsApp number (country code,
+  e.g. `2348012345678`) that receives escalations when a client needs help.
 - `WHATSAPP_REMINDERS_ENABLED=false` — disable the 24h/1h reminder scheduler.
 - `GEMINI_API_BASE_URL`, `GEMINI_TIMEOUT_MS` — optional Gemini overrides.
 

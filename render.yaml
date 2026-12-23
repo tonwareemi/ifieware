@@ -30,7 +30,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
       - key: WHATSAPP_CARE_NOTIFY_NUMBER
-        value: "2348162191284"
+        sync: false
       - key: WHATSAPP_CARE_ENABLED
         value: "true"
       - key: WHATSAPP_AUTH_STORAGE

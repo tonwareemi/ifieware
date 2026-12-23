@@ -160,6 +160,10 @@ async function createSocket() {
     auth: auth.state,
     printQRInTerminal: false,
     logger: pino({ level: "warn" }),
+    // These post-login queries (props/blocklist/privacy) are optional and can
+    // time out on cloud hosts without affecting messaging. Skipping them avoids
+    // repeated "unexpected error in 'init queries': Timed Out" errors.
+    fireInitQueries: false,
   });
   sock = socket;
   socket.ev.on("creds.update", auth.saveCreds);
