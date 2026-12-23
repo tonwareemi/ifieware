@@ -5,6 +5,7 @@ import {
   connectWhatsApp,
   getWhatsAppQrState,
   getWhatsAppStatus,
+  isWhatsAppOwnNumber,
   sendWhatsAppJidMessage,
   sendWhatsAppMessage,
   waitForWhatsAppConnection,
@@ -288,6 +289,9 @@ whatsappRouter.get("/status", requireServiceToken, (req, res) => {
     careNotifyNumber: notifyNumber
       ? `***${notifyNumber.slice(-4)}`
       : null,
+    careNotifyIsSelf: Boolean(
+      notifyNumber && isWhatsAppOwnNumber(notifyNumber)
+    ),
     lastTeamAlert: getLastTeamAlert(),
   });
 });

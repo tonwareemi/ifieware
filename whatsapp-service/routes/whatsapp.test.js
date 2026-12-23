@@ -38,6 +38,8 @@ test("whatsapp service routes require the configured service token", async () =>
     assert.equal(body.authStorage, "file");
     assert.equal(body.careNotifyConfigured, false);
     assert.equal(body.careNotifyNumber, null);
+    assert.equal(body.careNotifyIsSelf, false);
+    assert.equal(body.linkedNumber, null);
     assert.equal(body.lastTeamAlert, null);
 
     const invalidSend = await fetch(`${base}/send`, {

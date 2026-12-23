@@ -179,12 +179,12 @@ All endpoints except `/health` require the service token.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Render health check. |
-| `GET` | `/status` | Connection state and `authStorage` (`mongodb` or `file`). |
+| `GET` | `/status` | Connection state, `authStorage` (`mongodb` or `file`), linked number (masked), `careNotifyConfigured`, `careNotifyNumber` (masked), `careNotifyIsSelf`, and `lastTeamAlert`. |
 | `GET` | `/link` | Browser page showing the live QR code on an HTML canvas; `?format=json` returns the old JSON response. |
 | `GET` | `/link/qr` | Protected JSON with the current QR module matrix (`size` + `data`) used by the canvas page. |
 | `POST` | `/send` | Send `{ to, message }` or `{ chatId, message }`. |
 | `POST` | `/reminders/run` | Run the 24h + 1h reminder sweep immediately (requires connected WhatsApp). |
-| `POST` | `/care/test-notification` | Send a test message to `WHATSAPP_CARE_NOTIFY_NUMBER` (requires connected WhatsApp). |
+| `POST` | `/care/test-notification` | Send a test message to `WHATSAPP_CARE_NOTIFY_NUMBER` (requires connected WhatsApp). The response includes masked per-attempt diagnostics. |
 
 ## Local development
 
@@ -217,8 +217,10 @@ Useful environment options for the WhatsApp service:
   e.g. `2348012345678`) that receives escalations when a client needs help.
   This must be set on the **WhatsApp service** (in `whatsapp-service/.env`
   locally or the Render service's Environment tab), not only on the main backend.
-  Check `GET /status` for `careNotifyConfigured`, the masked number, and
-  `lastTeamAlert` to verify escalation delivery. You can also send a test
+  Check `GET /status` for `careNotifyConfigured`, the masked number,
+  `careNotifyIsSelf`, and `lastTeamAlert` to verify escalation delivery. If
+  the team number is the same number linked to Baileys, messages are sent to
+  your own "message yourself" chat automatically. You can also send a test
   message with:
   ```bash
   curl -X POST "https://<your-service>.onrender.com/care/test-notification?token=<WHATSAPP_SERVICE_TOKEN>"

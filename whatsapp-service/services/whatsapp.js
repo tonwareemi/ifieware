@@ -31,7 +31,74 @@ let lastQrAt = null;
 let lastQr = null;
 let lastDisconnectCode = null;
 let connectedAt = null;
+let linkedIdentity = identityFromMe(null);
 const connectionWaiters = new Set();
+
+function parseJid(jid) {
+  const raw = String(jid || "").trim();
+  const at = raw.indexOf("@");
+  if (at <= 0) return null;
+  const server = raw.slice(at + 1);
+  const user = raw
+    .slice(0, at)
+    .split(":")[0]
+    .split("_")[0];
+  return user ? { user, server, raw } : null;
+}
+
+function normalizeLidJid(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (/^\d+$/.test(raw)) return `${raw}@lid`;
+  const parsed = parseJid(raw);
+  if (!parsed || parsed.server !== "lid") return "";
+  return `${parsed.user}@lid`;
+}
+
+function identityFromMe(me) {
+  const rawId = typeof me?.id === "string" ? me.id : "";
+  const rawLid = normalizeLidJid(me?.lid);
+  let ownNumber = "";
+  const parsed = parseJid(rawId);
+  if (parsed?.server === "s.whatsapp.net") {
+    const digits = normalizePhoneNumber(parsed.user);
+    if (digits.length >= 8 && digits.length <= 15) ownNumber = digits;
+  }
+  return { rawId, rawLid, ownNumber };
+}
+
+function updateLinkedIdentity(me) {
+  linkedIdentity = identityFromMe(me);
+}
+
+function maskJid(jid) {
+  const parsed = parseJid(jid);
+  if (!parsed) return "***";
+  if (parsed.server === "lid") return `lid:***${parsed.user.slice(-4)}`;
+  if (parsed.server === "s.whatsapp.net") return `***${parsed.user.slice(-4)}`;
+  return `***@${parsed.server}`;
+}
+
+function maskNumber(number) {
+  const digits = String(number || "").replace(/\D/g, "");
+  return digits.length > 4 ? `***${digits.slice(-4)}` : "***";
+}
+
+function describeSendError(error) {
+  const statusCode =
+    error?.output?.statusCode ?? error?.statusCode ?? undefined;
+  const data =
+    typeof error?.data === "number"
+      ? error.data
+      : typeof error?.data?.code === "number"
+        ? error.data.code
+        : undefined;
+  return {
+    error: error?.message || String(error),
+    ...(statusCode ? { statusCode } : {}),
+    ...(data ? { data } : {}),
+  };
+}
 
 // Render disks are ephemeral unless a persistent disk is attached, so on
 // Render credentials go to MongoDB. Locally the existing wa_auth folder
@@ -87,7 +154,18 @@ export function getWhatsAppStatus() {
     qrGeneratedAt: lastQrAt,
     connectedAt,
     authStorage: shouldUseMongoAuth() ? "mongodb" : "file",
+    linkedNumber: linkedIdentity.ownNumber
+      ? maskNumber(linkedIdentity.ownNumber)
+      : null,
+    linkedHasLid: Boolean(linkedIdentity.rawLid),
   };
+}
+
+export function isWhatsAppOwnNumber(phone) {
+  const digits = normalizePhoneNumber(phone);
+  return Boolean(
+    digits && linkedIdentity.ownNumber && digits === linkedIdentity.ownNumber
+  );
 }
 
 // Returns the current QR payload for the browser link page. The raw QR string
@@ -149,6 +227,7 @@ function resetAuthState(clearAuth) {
 
 async function createSocket() {
   const auth = await loadAuthState();
+  updateLinkedIdentity(auth.state.creds?.me);
   let version;
   try {
     ({ version } = await fetchLatestBaileysVersion());
@@ -166,7 +245,10 @@ async function createSocket() {
     fireInitQueries: false,
   });
   sock = socket;
-  socket.ev.on("creds.update", auth.saveCreds);
+  socket.ev.on("creds.update", () => {
+    updateLinkedIdentity(auth.state.creds?.me);
+    return auth.saveCreds();
+  });
 
   socket.ev.on("connection.update", (update) => {
     const { connection, lastDisconnect, qr } = update;
@@ -271,6 +353,82 @@ export async function connectWhatsApp() {
   }
 }
 
+async function getReadyClient(timeoutMs) {
+  try {
+    const client = await getSocket();
+    const opened = await waitForConnection(timeoutMs);
+    if (!opened) {
+      return {
+        error:
+          "WhatsApp not connected — scan the QR code printed in the service logs",
+      };
+    }
+    return { client };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+async function attemptWhatsAppSend(client, jid, message, target, attempts) {
+  const label = maskJid(jid);
+  try {
+    const sent = await client.sendMessage(jid, { text: String(message) });
+    const attempt = {
+      target,
+      sent: true,
+      messageId: sent?.key?.id || null,
+    };
+    attempts.push(attempt);
+    return attempt;
+  } catch (error) {
+    const details = describeSendError(error);
+    console.error(
+      `WhatsApp send to ${target} (${label}) failed: ${details.error}`,
+      {
+        ...details,
+        stack: error?.stack,
+      }
+    );
+    attempts.push({ target, sent: false, ...details });
+    return null;
+  }
+}
+
+async function lookupWhatsAppRecipient(client, digits) {
+  if (typeof client?.onWhatsApp !== "function") {
+    return { checked: false, exists: null, lid: null };
+  }
+  try {
+    const results = await client.onWhatsApp(`${digits}@s.whatsapp.net`);
+    const item = Array.isArray(results) ? results[0] : null;
+    if (!item) return { checked: true, exists: false, lid: null };
+    const lid =
+      normalizeLidJid(item.lid) ||
+      normalizeLidJid(item.jid) ||
+      "";
+    return {
+      checked: true,
+      exists: item.exists !== false,
+      lid: lid || null,
+    };
+  } catch (error) {
+    const details = describeSendError(error);
+    console.warn("WhatsApp recipient lookup failed:", details);
+    return {
+      checked: false,
+      exists: null,
+      lid: null,
+      lookupError: details.error,
+    };
+  }
+}
+
+function getClientIdentity(client) {
+  const me = client?.authState?.creds?.me || client?.user;
+  if (me) return identityFromMe(me);
+  return linkedIdentity;
+}
+
 export async function sendWhatsAppJidMessage(jid, message, timeoutMs = 10000) {
   if (!jid || typeof jid !== "string") {
     return { sent: false, error: "No WhatsApp chat ID provided" };
@@ -278,22 +436,23 @@ export async function sendWhatsAppJidMessage(jid, message, timeoutMs = 10000) {
   if (!message) {
     return { sent: false, error: "No message provided" };
   }
-  try {
-    const client = await getSocket();
-    const opened = await waitForConnection(timeoutMs);
-    if (!opened) {
-      return {
-        sent: false,
-        error:
-          "WhatsApp not connected — scan the QR code printed in the service logs",
-      };
-    }
-    const sent = await client.sendMessage(jid, { text: String(message) });
-    return { sent: true, messageId: sent?.key?.id || null };
-  } catch (error) {
-    console.error("WhatsApp send error:", error);
-    return { sent: false, error: error.message };
-  }
+  const ready = await getReadyClient(timeoutMs);
+  if (ready.error) return { sent: false, error: ready.error };
+
+  const attempts = [];
+  const sent = await attemptWhatsAppSend(
+    ready.client,
+    jid,
+    message,
+    "chat",
+    attempts
+  );
+  if (sent) return { sent: true, messageId: sent.messageId, attempts };
+  return {
+    sent: false,
+    error: attempts[attempts.length - 1]?.error || "Send failed",
+    attempts,
+  };
 }
 
 export async function sendWhatsAppMessage(phone, message, timeoutMs = 10000) {
@@ -304,5 +463,89 @@ export async function sendWhatsAppMessage(phone, message, timeoutMs = 10000) {
   if (digits.length < 8 || digits.length > 15) {
     return { sent: false, error: "Invalid phone number" };
   }
-  return sendWhatsAppJidMessage(toWhatsAppJid(digits), message, timeoutMs);
+  if (!message) {
+    return { sent: false, error: "No message provided" };
+  }
+  const ready = await getReadyClient(timeoutMs);
+  if (ready.error) return { sent: false, error: ready.error };
+
+  const client = ready.client;
+  const me = getClientIdentity(client);
+  const isSelf = Boolean(me.ownNumber && me.ownNumber === digits);
+  const attempts = [];
+  const tried = new Set();
+  let recipientLookup = { checked: false, exists: null, lid: null };
+
+  const tryCandidate = async (target, jid) => {
+    const key = String(jid || "").trim();
+    if (!key || tried.has(key)) return null;
+    tried.add(key);
+    return attemptWhatsAppSend(client, key, message, target, attempts);
+  };
+
+  if (isSelf) {
+    // Baileys 6.x normalizes the account device JID and the plain self JID to
+    // the same USync user. Sending to both duplicates the entry and WhatsApp
+    // rejects the query with "bad-request". Address our own device JID only.
+    let sent = await tryCandidate("self", me.rawId);
+    if (!sent && me.rawLid) {
+      sent = await tryCandidate("self-lid", me.rawLid);
+    }
+    if (sent) {
+      return {
+        sent: true,
+        messageId: sent.messageId,
+        attempts,
+        recipient: { isSelf: true },
+      };
+    }
+  } else {
+    let sent = await tryCandidate("phone", toWhatsAppJid(digits));
+    if (sent) {
+      return {
+        sent: true,
+        messageId: sent.messageId,
+        attempts,
+        recipient: { isSelf: false },
+      };
+    }
+
+    // If the phone-number JID is rejected, resolve the LID WhatsApp uses for
+    // the contact and retry there (some accounts only accept LID delivery).
+    recipientLookup = await lookupWhatsAppRecipient(client, digits);
+    if (recipientLookup.lid) {
+      sent = await tryCandidate("lid", recipientLookup.lid);
+      if (sent) {
+        return {
+          sent: true,
+          messageId: sent.messageId,
+          attempts,
+          recipient: {
+            isSelf: false,
+            existsOnWhatsApp: recipientLookup.exists,
+            usedLid: true,
+          },
+        };
+      }
+    }
+  }
+
+  const lastAttempt = attempts[attempts.length - 1];
+  let error = lastAttempt?.error || "Send failed";
+  if (recipientLookup.checked && recipientLookup.exists === false) {
+    error = "not-on-whatsapp";
+  }
+  const recipient = {
+    isSelf,
+    ...(recipientLookup.checked
+      ? { existsOnWhatsApp: recipientLookup.exists }
+      : {}),
+    ...(recipientLookup.lid ? { lidAvailable: true } : {}),
+  };
+  return {
+    sent: false,
+    error,
+    attempts,
+    recipient,
+  };
 }
