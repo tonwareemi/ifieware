@@ -1480,8 +1480,8 @@ function AdminApp({
                       },
                       {
                         key: "reminder24h",
-                        label: "Reminder 24 hours before",
-                        sub: "Remind clients 24 hours in advance",
+                        label: "Appointment reminders",
+                        sub: "Remind clients 24 hours and 1 hour before",
                       },
                       {
                         key: "whatsappNotifications",

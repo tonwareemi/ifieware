@@ -7,7 +7,7 @@ import Settings, {
 import User from "../models/User.js";
 import { sendEmail } from "./email.js";
 import { buildPaymentCodeEmail } from "./emailTemplates.js";
-import { sendWhatsAppMessage } from "./whatsapp.js";
+import { sendWhatsAppMessage } from "./whatsappClient.js";
 import { resolveAppointmentPhone } from "./contacts.js";
 import {
   getPlatformSecretKey,

@@ -2,7 +2,7 @@ import Appointment from "../models/Appointment.js";
 import Client from "../models/Client.js";
 import User from "../models/User.js";
 import WhatsAppCareMessage from "../models/WhatsAppCareMessage.js";
-import { canClientCancel } from "./paymentFlow.js";
+import { canClientCancel } from "./cancellationRules.js";
 import { normalizePhoneNumber } from "./whatsappPhone.js";
 import { sendWhatsAppJidMessage, sendWhatsAppMessage } from "./whatsapp.js";
 

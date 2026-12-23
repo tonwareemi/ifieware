@@ -72,6 +72,8 @@ export interface Appointment {
   notes?: string;
   status?: "scheduled" | "cancelled" | "completed";
   reminder24hSentAt?: string | null;
+  reminder24hWhatsAppSentAt?: string | null;
+  reminder1hSentAt?: string | null;
   clientId?: string | null;
   services?: BookedService[];
   payment?: AppointmentPayment;

@@ -1,0 +1,41 @@
+# Render Blueprint for the standalone WhatsApp service (Baileys + Gemini AI +
+# appointment reminders). Deploy in Render via New > Blueprint.
+services:
+  - type: web
+    name: ifieware-whatsapp
+    runtime: node
+    # Only deploy the standalone WhatsApp service.
+    rootDir: whatsapp-service
+    # Always-on plan. Render's free web plan spins down after 15 minutes
+    # without HTTP traffic, which disconnects Baileys and pauses reminders.
+    # Switch to `free` only for occasional testing.
+    plan: 0.5c-512mb
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: WHATSAPP_SERVICE_TOKEN
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: WHATSAPP_CARE_NOTIFY_NUMBER
+        value: "2348162191284"
+      - key: WHATSAPP_CARE_ENABLED
+        value: "true"
+      - key: WHATSAPP_AUTH_STORAGE
+        value: auto
+      - key: WHATSAPP_REMINDERS_ENABLED
+        value: "true"
+      - key: WHATSAPP_REMINDER_SWEEP_MS
+        value: "60000"

@@ -713,7 +713,7 @@ export default function VendorEditor({
                     {(
                       [
                         ["emailReminders", "Email reminders"],
-                        ["reminder24h", "24h reminder"],
+                        ["reminder24h", "Appointment reminders"],
                         ["whatsappNotifications", "WhatsApp alerts"],
                       ] as const
                     ).map(([key, label]) => (

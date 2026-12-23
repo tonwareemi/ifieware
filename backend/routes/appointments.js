@@ -3,7 +3,7 @@ import Appointment from "../models/Appointment.js";
 import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
 import { sendEmail } from "../services/email.js";
 import { buildReminderEmail } from "../services/emailTemplates.js";
-import { sendWhatsAppMessage } from "../services/whatsapp.js";
+import { sendWhatsAppMessage } from "../services/whatsappClient.js";
 import { resolveAppointmentPhone } from "../services/contacts.js";
 import { toPlain, toPlainArray, sanitizeVendorAppointment, sanitizeVendorAppointments } from "../utils.js";
 import {
@@ -11,7 +11,7 @@ import {
   retryAppointmentPayout,
   verifyAppointmentCode,
 } from "../services/paymentFlow.js";
-import { REMINDER_LEAD_MS } from "../services/reminders.js";
+import { REMINDER_LEAD_MS, REMINDER_1H_LEAD_MS } from "../services/reminders.js";
 
 const apptRouter = express.Router();
 
@@ -251,18 +251,29 @@ apptRouter.post("/:userId/:apptId/remind", async (req, res) => {
     }
 
     if (results.email?.sent || results.whatsapp?.sent) {
-      // Avoid sending the automatic 24-hour reminder right after a manual one.
+      // Avoid sending the automatic email / 24-hour / 1-hour reminders right
+      // after a manual reminder. Each channel tracks its own sent state.
       const start = appointmentStartDate(appt);
       const now = Date.now();
+      const remaining = start.getTime() - now;
+      const updates = {};
+      if (remaining > 0 && remaining <= REMINDER_LEAD_MS) {
+        if (results.email?.sent && !appt.reminder24hSentAt) {
+          updates.reminder24hSentAt = new Date(now);
+        }
+        if (results.whatsapp?.sent && !appt.reminder24hWhatsAppSentAt) {
+          updates.reminder24hWhatsAppSentAt = new Date(now);
+        }
+      }
       if (
-        start.getTime() > now &&
-        start.getTime() - now <= REMINDER_LEAD_MS &&
-        !appt.reminder24hSentAt
+        remaining > 0 &&
+        remaining <= REMINDER_1H_LEAD_MS &&
+        !appt.reminder1hSentAt
       ) {
-        await Appointment.updateOne(
-          { _id: appt._id, reminder24hSentAt: null },
-          { $set: { reminder24hSentAt: new Date(now) } }
-        );
+        updates.reminder1hSentAt = new Date(now);
+      }
+      if (Object.keys(updates).length) {
+        await Appointment.updateOne({ _id: appt._id }, { $set: updates });
       }
     }
 

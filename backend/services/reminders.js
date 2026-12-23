@@ -2,11 +2,10 @@ import Appointment from "../models/Appointment.js";
 import Settings, { DEFAULT_SETTINGS } from "../models/Settings.js";
 import { sendEmail } from "./email.js";
 import { buildReminderEmail } from "./emailTemplates.js";
-import { sendWhatsAppMessage } from "./whatsapp.js";
-import { resolveAppointmentPhone } from "./contacts.js";
 import { appointmentStartDate } from "./paymentFlow.js";
 
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000;
+export const REMINDER_1H_LEAD_MS = 60 * 60 * 1000;
 
 function toDateString(date) {
   const year = date.getFullYear();
@@ -15,9 +14,10 @@ function toDateString(date) {
   return `${year}-${month}-${day}`;
 }
 
-// Sends the once-per-appointment 24-hour reminder to clients whose vendor has
-// reminders enabled. Each appointment is atomically claimed before sending so
-// concurrent sweeps or restarts never send the same reminder twice.
+// Sends the once-per-appointment 24-hour email reminder to clients whose
+// vendor has reminders enabled. WhatsApp reminders (24h and 1h) are sent by
+// the separate whatsapp-service. Each appointment is atomically claimed before
+// sending so concurrent sweeps or restarts never send the same reminder twice.
 export async function processDueReminders(now = new Date()) {
   const horizon = new Date(now.getTime() + REMINDER_LEAD_MS);
   const dateKeys = [...new Set([toDateString(now), toDateString(horizon)])];
@@ -52,12 +52,7 @@ export async function processDueReminders(now = new Date()) {
 
     const wantsEmail =
       notifications.emailReminders !== false && !!String(appt.email || "").trim();
-    // WhatsApp is used automatically when a phone number is available. The
-    // setting can still explicitly disable WhatsApp notifications.
-    const phone = await resolveAppointmentPhone(appt);
-    const wantsWhatsApp =
-      notifications.whatsappNotifications !== false && !!phone;
-    if (!wantsEmail && !wantsWhatsApp) continue;
+    if (!wantsEmail) continue;
 
     const claimedAt = new Date();
     const claimed = await Appointment.findOneAndUpdate(
@@ -72,40 +67,20 @@ export async function processDueReminders(now = new Date()) {
     if (!claimed) continue;
 
     const { subject, text, html } = buildReminderEmail(claimed);
-    let delivered = false;
+    const emailResult = await sendEmail({
+      to: claimed.email,
+      subject,
+      text,
+      html,
+    });
 
-    if (wantsEmail) {
-      const emailResult = await sendEmail({
-        to: claimed.email,
-        subject,
-        text,
-        html,
-      });
-      if (emailResult.sent) {
-        delivered = true;
-      } else {
-        console.warn(
-          `24h reminder email not sent for ${claimed.id}:`,
-          emailResult.error
-        );
-      }
-    }
-
-    if (wantsWhatsApp) {
-      const whatsappResult = await sendWhatsAppMessage(phone, text);
-      if (whatsappResult.sent) {
-        delivered = true;
-      } else {
-        console.warn(
-          `24h reminder WhatsApp not sent for ${claimed.id}:`,
-          whatsappResult.error
-        );
-      }
-    }
-
-    if (delivered) {
+    if (emailResult.sent) {
       sentCount += 1;
     } else {
+      console.warn(
+        `24h reminder email not sent for ${claimed.id}:`,
+        emailResult.error
+      );
       // Nothing went out; release the claim so a later sweep can retry.
       await Appointment.updateOne(
         { _id: claimed._id, reminder24hSentAt: claimedAt },

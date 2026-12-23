@@ -11,7 +11,6 @@ import {
   refundAppointment,
 } from "../services/paymentFlow.js";
 import { sendEmail } from "../services/email.js";
-import { sendWhatsAppMessage } from "../services/whatsapp.js";
 import { toPlain } from "../utils.js";
 
 const clientsRouter = express.Router();
