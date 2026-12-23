@@ -8,9 +8,13 @@ import settingsRouter from "./routes/settings.js";
 import paymentsRouter from "./routes/payments.js";
 import clientsRouter from "./routes/clients.js";
 import adminRouter from "./routes/admin.js";
-import whatsappRouter from "./routes/whatsapp.js";
 import { processExpiredAppointments } from "./services/paymentFlow.js";
 import { processDueReminders } from "./services/reminders.js";
+import {
+  connectWhatsApp,
+  setIncomingMessageHandler,
+} from "./services/whatsapp.js";
+import { handleIncomingBaileysMessages } from "./services/whatsappInbound.js";
 import Settings from "./models/Settings.js";
 
 const mongoUri =
@@ -46,8 +50,8 @@ const app = express();
 app.use(cors());
 app.use(
   express.json({
-    // Keep the raw request body so webhook signatures (Paystack and Meta
-    // WhatsApp X-Hub-Signature-256) can be verified.
+    // Keep the raw request body so the Paystack webhook signature can be
+    // verified.
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
@@ -64,7 +68,6 @@ app.use("/api/settings", settingsRouter);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/clients", clientsRouter);
 app.use("/api/admin", adminRouter);
-app.use("/api/whatsapp", whatsappRouter);
 
 app.use((err, _req, res, _next) => {
   console.error("Unhandled error:", err);
@@ -101,4 +104,6 @@ setInterval(runReminderSweep, REMINDER_SWEEP_MS);
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+  setIncomingMessageHandler(handleIncomingBaileysMessages);
+  connectWhatsApp();
 });

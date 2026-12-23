@@ -1,24 +1,17 @@
 import mongoose from "mongoose";
 
-// A message sent from a WhatsApp user to a business phone number.
-// messageId is the WhatsApp message ID (wamid) and is unique, so retries and
-// duplicate webhook deliveries collapse into one record.
+// A message received from a WhatsApp user through Baileys. messageId is the
+// Baileys message key id and is unique, so reconnect/retry replays collapse
+// into one record.
 const whatsappInboundMessageSchema = new mongoose.Schema(
   {
     messageId: { type: String, required: true, unique: true, index: true },
-    wabaId: { type: String, default: null },
-    phoneNumberId: { type: String, default: null, index: true },
-    displayPhoneNumber: { type: String, default: null },
-    // Phone number is omitted for users who only expose a username; always
-    // identify users by the BSUID (fromUserId) when available.
-    from: { type: String, default: null },
-    fromUserId: { type: String, default: null, index: true },
-    fromParentUserId: { type: String, default: null },
-    contactName: { type: String, default: null },
-    contactUsername: { type: String, default: null },
+    chatId: { type: String, default: null, index: true },
+    from: { type: String, default: null, index: true },
+    senderName: { type: String, default: null },
     type: { type: String, default: null },
-    text: { type: String, default: null },
-    // Full incoming message object, preserving media/interactive payloads.
+    text: { type: String, default: "" },
+    // Normalized Baileys message content, preserving media/interactive data.
     message: { type: mongoose.Schema.Types.Mixed, default: {} },
     timestampUnix: { type: Number, default: null },
     timestamp: { type: Date, default: null },
