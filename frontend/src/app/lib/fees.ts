@@ -6,13 +6,12 @@ const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 export function calculatePlatformNet(fees: {
   platformFee?: number | null;
-  paystackFee?: number | null;
   transferFee?: number | null;
 }) {
+  // Paystack transaction fees are paid by the client and are not deducted
+  // from the platform's earnings.
   return round2(
-    (Number(fees.platformFee) || 0) -
-      (Number(fees.paystackFee) || 0) -
-      (Number(fees.transferFee) || 0),
+    (Number(fees.platformFee) || 0) - (Number(fees.transferFee) || 0),
   );
 }
 

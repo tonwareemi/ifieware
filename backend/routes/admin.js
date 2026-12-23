@@ -117,14 +117,19 @@ const REFUNDED_EXPR = {
   ],
 };
 
-// The Paystack transfer fee is not returned to the client on a refund.
+// Paystack transaction and transfer fees are not returned on a refund.
 const REFUND_AMOUNT_EXPR = {
   $max: [
     0,
     {
       $subtract: [
-        { $ifNull: ["$payment.amount", 0] },
-        { $ifNull: ["$payment.transferFee", 0] },
+        {
+          $subtract: [
+            { $ifNull: ["$payment.amount", 0] },
+            { $ifNull: ["$payment.transferFee", 0] },
+          ],
+        },
+        { $ifNull: ["$payment.paystackFee", 0] },
       ],
     },
   ],
@@ -312,9 +317,9 @@ function finalizeSummary(row = {}) {
   const platformFees = round2(row.platformFees);
   const paystackFees = round2(row.paystackFees);
   const transferFees = round2(row.transferFees);
-  const estimatedProcessingCosts = round2(paystackFees + transferFees);
-  // Site profit is the platform fee earned minus Paystack transaction and
-  // transfer fees.
+  // Paystack transaction fees are paid by the client and are not deducted
+  // from the platform's earnings. Only the transfer fee is deducted.
+  const estimatedProcessingCosts = transferFees;
   const grossProfit = platformFees;
   const netProfit = round2(grossProfit - estimatedProcessingCosts);
   const vendorPayoutObligation = round2(row.vendorPayoutObligation);
@@ -458,7 +463,7 @@ async function getSeries(from, to, granularity) {
     const platformFees = round2(row.platformFees);
     const paystackFees = round2(row.paystackFees);
     const transferFees = round2(row.transferFees);
-    const estimatedProcessingCosts = round2(paystackFees + transferFees);
+    const estimatedProcessingCosts = transferFees;
     return {
       bucket: key,
       label,
@@ -663,10 +668,7 @@ adminRouter.get("/overview", async (req, res) => {
         {
           $addFields: {
             netProfit: {
-              $subtract: [
-                "$platformFees",
-                { $add: ["$paystackFees", "$transferFees"] },
-              ],
+              $subtract: ["$platformFees", "$transferFees"],
             },
           },
         },
@@ -963,7 +965,6 @@ adminRouter.get("/users", async (req, res) => {
             platformFees: round2(stat.platformFees),
             netProfit: round2(
               (Number(stat.platformFees) || 0) -
-                (Number(stat.paystackFees) || 0) -
                 (Number(stat.transferFees) || 0)
             ),
             pendingPayouts: round2(stat.pendingPayouts),

@@ -141,9 +141,10 @@ export default function OverviewSection() {
             Payments, profit & growth
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Net profit is platform fees earned minus Paystack transaction and
-            transfer fees. Refunds reduce the period in which the payment was
-            collected.
+            Net profit is platform fees earned minus Paystack transfer fees.
+            Paystack transaction fees are paid by clients and are not deducted
+            from platform profit. Refunds reduce the period in which the payment
+            was collected.
           </p>
         </div>
 
@@ -429,13 +430,13 @@ export default function OverviewSection() {
                 </div>
                 <div className="flex items-center justify-between gap-4 py-1.5">
                   <span className="text-muted-foreground">
-                    Paystack costs
+                    Paystack transfer fee
                     <span className="mt-0.5 block text-[10px] text-muted-foreground/80">
-                      Transaction {money(summary.paystackFees)} · Transfer {money(summary.transferFees)}
+                      Transaction {money(summary.paystackFees)} paid by clients · not deducted
                     </span>
                   </span>
                   <span className="font-semibold tabular-nums text-[#b4553f]">
-                    − {money(summary.estimatedProcessingCosts)}
+                    − {money(summary.transferFees)}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-4 rounded-xl bg-secondary/70 px-3.5 py-3.5">
@@ -450,8 +451,9 @@ export default function OverviewSection() {
               <div className="mt-4 flex items-start gap-2 rounded-xl border border-border/70 bg-muted/50 px-3 py-2.5 text-[11px] leading-5 text-muted-foreground">
                 <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
                 <span>
-                  Net profit subtracts Paystack transaction and transfer fees
-                  from the platform fee earned. Costs shown come from the stored
+                  Net profit subtracts only Paystack transfer fees from the
+                  platform fee earned. Paystack transaction fees are paid by
+                  clients and are not deducted. Costs shown come from the stored
                   payment breakdown. Refunds are applied against the collection
                   period.
                 </span>
@@ -468,7 +470,7 @@ export default function OverviewSection() {
                     Top vendors by profit
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Platform fees minus Paystack fees per vendor in this period.
+                    Platform fees minus Paystack transfer fees per vendor in this period.
                   </p>
                 </div>
                 <Badge tone="green">

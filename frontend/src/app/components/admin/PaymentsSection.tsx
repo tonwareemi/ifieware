@@ -91,7 +91,10 @@ function PaymentDetail({
   const refundAmount =
     p.refundAmount > 0
       ? p.refundAmount
-      : Math.max(0, (p.amount || 0) - (p.transferFee || 0));
+      : Math.max(
+          0,
+          (p.amount || 0) - (p.transferFee || 0) - (p.paystackFee || 0),
+        );
   const canRefund =
     p.status === "paid" &&
     !refunded &&
@@ -256,9 +259,9 @@ function PaymentDetail({
               </h3>
               <p className="mt-1 max-w-xl text-[11px] leading-5 text-muted-foreground">
                 Refunds are sent through Paystack for the collected amount
-                excluding the Paystack transfer fee. Payout retries re-initiate
-                the vendor transfer after a failed payout. Actions are processed
-                immediately and cannot be undone here.
+                excluding Paystack transaction and transfer fees. Payout
+                retries re-initiate the vendor transfer after a failed payout.
+                Actions are processed immediately and cannot be undone here.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -474,7 +477,7 @@ export default function PaymentsSection() {
             {
               label: "Site profit",
               value: money(summary.netProfit),
-              hint: `${money(summary.platformFees)} fees − ${money(summary.estimatedProcessingCosts)} Paystack`,
+              hint: `${money(summary.platformFees)} fees − ${money(summary.transferFees)} transfer`,
               accent: true,
             },
             {
@@ -723,7 +726,7 @@ export default function PaymentsSection() {
           <CheckCircle2 className="h-3.5 w-3.5 text-[#3f7a57]" /> Paid & payout completed
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <CreditCard className="h-3.5 w-3.5" /> Paystack fees are stored from the checkout breakdown
+          <CreditCard className="h-3.5 w-3.5" /> Paystack transaction fees are paid by clients, not deducted from platform profit
         </span>
         <span>Date filter applies to when the payment record was created.</span>
       </div>

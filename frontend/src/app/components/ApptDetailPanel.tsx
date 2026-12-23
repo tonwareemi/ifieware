@@ -338,7 +338,7 @@ export function ApptDetailPanel({
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">
-                      Platform net after Paystack fees
+                      Platform net after transfer fee
                     </span>
                     <span className="text-foreground">
                       {formatMoney(calculatePlatformNet(payment), currency)}

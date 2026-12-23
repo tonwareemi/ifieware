@@ -36,7 +36,9 @@ function refundAmountFor(payment: ClientAppointment["payment"]) {
   if (stored > 0) return stored;
   return Math.max(
     0,
-    (Number(payment?.amount) || 0) - (Number(payment?.transferFee) || 0),
+    (Number(payment?.amount) || 0) -
+      (Number(payment?.transferFee) || 0) -
+      (Number(payment?.paystackFee) || 0),
   );
 }
 
@@ -501,7 +503,7 @@ export default function ClientAccountPage() {
                                 </div>
                                 <div className="flex justify-between">
                                   <span className="text-muted-foreground">
-                                    Platform net after Paystack fees
+                                    Platform net after transfer fee
                                   </span>
                                   <span className="text-foreground">
                                     {formatMoney(

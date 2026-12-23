@@ -663,14 +663,15 @@ export async function handleTransferWebhook(data, eventName) {
 
 // ─── Refunds ─────────────────────────────────────────────────────────────────
 
-// The Paystack transfer fee is charged to move the vendor's payout, so it is
-// not returned to the client when a payment is refunded. Refund the rest of
-// what the client paid (booking amount + Paystack transaction fee).
+// Paystack transaction and transfer fees are not taken by the platform, so
+// they are not returned to the client when a payment is refunded. Refunding
+// the remaining amount leaves the client with the booking amount back.
 export function calculateRefundAmount(payment = {}) {
   const amount = round2(payment.amount);
   if (amount <= 0) return 0;
   const transferFee = Math.max(0, round2(payment.transferFee));
-  return Math.max(0, round2(amount - transferFee));
+  const paystackFee = Math.max(0, round2(payment.paystackFee));
+  return Math.max(0, round2(amount - transferFee - paystackFee));
 }
 
 export async function refundAppointment(

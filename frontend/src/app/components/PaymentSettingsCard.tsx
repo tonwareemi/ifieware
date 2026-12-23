@@ -203,7 +203,7 @@ export function PaymentSettingsCard({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">
-              Platform net after Paystack fees
+              Platform net after transfer fee
             </span>
             <span className="font-medium text-foreground">
               {formatMoney(calculatePlatformNet(preview), DEFAULT_CURRENCY)}

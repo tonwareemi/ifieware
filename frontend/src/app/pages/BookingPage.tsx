@@ -1084,7 +1084,7 @@ export default function BookingPage() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">
-                          Platform net after Paystack fees
+                          Platform net after transfer fee
                         </span>
                         <span className="text-foreground">
                           {formatMoney(
@@ -1241,7 +1241,7 @@ export default function BookingPage() {
                         </div>
                         <div className="flex justify-between mb-1.5">
                           <span className="text-muted-foreground">
-                            Platform net after Paystack fees
+                            Platform net after transfer fee
                           </span>
                           <span className="text-foreground">
                             {formatMoney(

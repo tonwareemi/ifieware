@@ -59,23 +59,27 @@ function mockPaystackRefund(responder) {
   return requests;
 }
 
-test("refund amount excludes the Paystack transfer fee", () => {
+test("refund amount excludes Paystack transaction and transfer fees", () => {
   const breakdown = calculateFeeBreakdown(100000);
   const refund = calculateRefundAmount({
     amount: breakdown.clientTotal,
     transferFee: breakdown.transferFee,
+    paystackFee: breakdown.paystackFee,
   });
 
   assert.ok(breakdown.transferFee > 0);
+  assert.ok(breakdown.paystackFee > 0);
   assert.equal(
     refund,
-    Math.round((breakdown.clientTotal - breakdown.transferFee) * 100) / 100
+    Math.round(
+      (breakdown.clientTotal -
+        breakdown.transferFee -
+        breakdown.paystackFee) *
+        100
+    ) / 100
   );
-  assert.equal(
-    refund,
-    Math.round((breakdown.baseAmount + breakdown.paystackFee) * 100) / 100
-  );
-  assert.ok(refund < breakdown.clientTotal);
+  assert.equal(refund, breakdown.baseAmount);
+  assert.ok(refund < breakdown.baseAmount + breakdown.paystackFee);
 });
 
 test("refund amount is the full amount when no transfer fee was charged", () => {
@@ -89,7 +93,7 @@ test("refund amount never goes below zero", () => {
   assert.equal(calculateRefundAmount(), 0);
 });
 
-test("refundAppointment sends Paystack the amount without the transfer fee", async () => {
+test("refundAppointment sends Paystack the amount without Paystack fees", async () => {
   const breakdown = calculateFeeBreakdown(100000);
   const appt = makeAppointment({
     ...breakdown,
@@ -115,11 +119,20 @@ test("refundAppointment sends Paystack the amount without the transfer fee", asy
   assert.equal(requests[0].authorization, "Bearer sk_test_refund");
   assert.equal(requests[0].body.transaction, "ifw_ref_1");
 
-  const expectedRefund = breakdown.baseAmount + breakdown.paystackFee;
+  const expectedRefund = breakdown.baseAmount;
   assert.equal(requests[0].body.amount, Math.round(expectedRefund * 100));
   assert.equal(
     requests[0].body.amount,
-    Math.round((breakdown.clientTotal - breakdown.transferFee) * 100)
+    Math.round(
+      (breakdown.clientTotal -
+        breakdown.transferFee -
+        breakdown.paystackFee) *
+        100
+    )
+  );
+  assert.notEqual(
+    requests[0].body.amount,
+    Math.round((breakdown.baseAmount + breakdown.paystackFee) * 100)
   );
   assert.notEqual(
     requests[0].body.amount,
@@ -141,7 +154,11 @@ test("refundAppointment sends Paystack the amount without the transfer fee", asy
 });
 
 test("pending Paystack refunds keep the net refund amount and status", async () => {
-  const appt = makeAppointment({ amount: 10650, transferFee: 150 });
+  const appt = makeAppointment({
+    amount: 10850,
+    transferFee: 150,
+    paystackFee: 200,
+  });
 
   mockPaystackRefund(async () => ({
     ok: true,
@@ -158,7 +175,11 @@ test("pending Paystack refunds keep the net refund amount and status", async () 
 });
 
 test("failed Paystack refunds reset refundAmount and keep payment retryable", async () => {
-  const appt = makeAppointment({ amount: 10650, transferFee: 150 });
+  const appt = makeAppointment({
+    amount: 10850,
+    transferFee: 150,
+    paystackFee: 200,
+  });
 
   mockPaystackRefund(async () => ({
     ok: false,
