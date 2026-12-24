@@ -259,19 +259,33 @@ async function deliverCodeToClient(appt, code) {
   });
   const { subject, text, html } = buildPaymentCodeEmail(appt, code);
 
-  const emailResult = await sendEmail({ to: appt.email, subject, text, html });
+  const phone = await resolveAppointmentPhone(appt);
+  const whatsappPromise = phone
+    ? sendWhatsAppMessage(
+        phone,
+        `Your booking code for ${appt.title} is ${code}. Give it to your vendor at your appointment. Valid until ${expiryLabel}.`
+      ).catch((err) => ({
+        sent: false,
+        error: err?.message || "WhatsApp service request failed",
+      }))
+    : Promise.resolve({ sent: false, skipped: "no phone number provided" });
+
+  // Await both channels before returning. On serverless hosts (Vercel) the
+  // function can freeze as soon as the HTTP response is sent, so a
+  // fire-and-forget WhatsApp request may never reach the WhatsApp service.
+  const [emailResult, whatsappResult] = await Promise.all([
+    sendEmail({ to: appt.email, subject, text, html }),
+    whatsappPromise,
+  ]);
+
   if (!emailResult.sent) {
     console.warn(`Booking code email not sent for ${appt.id}:`, emailResult.error);
   }
-
-  const phone = await resolveAppointmentPhone(appt);
-  if (phone) {
-    sendWhatsAppMessage(
-      phone,
-      `Your booking code for ${appt.title} is ${code}. Give it to your vendor at your appointment. Valid until ${expiryLabel}.`
-    ).catch((err) => {
-      console.warn(`Booking code WhatsApp not sent for ${appt.id}:`, err.message);
-    });
+  if (phone && !whatsappResult?.sent) {
+    console.warn(
+      `Booking code WhatsApp not sent for ${appt.id}:`,
+      whatsappResult?.error || "Unknown error"
+    );
   }
 }
 
@@ -281,18 +295,38 @@ async function notifyVendor(appt, subject, message) {
     const vendor = await User.findOne({ id: appt.userId });
     if (!vendor) return;
     const notifications = settings?.notifications || DEFAULT_SETTINGS.notifications;
+    const tasks = [];
     if (notifications.emailReminders && vendor.email) {
-      sendEmail({
-        to: vendor.email,
-        subject,
-        text: message,
-        html: `<p>${message.replace(/\n/g, "<br />")}</p>`,
-      }).catch((err) => console.warn("Vendor email notification failed:", err.message));
+      tasks.push(
+        sendEmail({
+          to: vendor.email,
+          subject,
+          text: message,
+          html: `<p>${message.replace(/\n/g, "<br />")}</p>`,
+        }).then((result) => {
+          if (!result.sent) {
+            console.warn("Vendor email notification failed:", result.error);
+          }
+        })
+      );
     }
     if (notifications.whatsappNotifications && vendor.phoneNumber) {
-      sendWhatsAppMessage(vendor.phoneNumber, message).catch((err) =>
-        console.warn("Vendor WhatsApp notification failed:", err.message)
+      tasks.push(
+        sendWhatsAppMessage(vendor.phoneNumber, message).then((result) => {
+          if (!result.sent) {
+            console.warn(
+              "Vendor WhatsApp notification failed:",
+              result.error || "Unknown error"
+            );
+          }
+        })
       );
+    }
+    const settled = await Promise.allSettled(tasks);
+    for (const outcome of settled) {
+      if (outcome.status === "rejected") {
+        console.warn("Vendor notification failed:", outcome.reason?.message || outcome.reason);
+      }
     }
   } catch (error) {
     console.warn("Vendor notification error:", error.message);

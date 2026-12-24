@@ -3,7 +3,7 @@
 WhatsApp runs as a separate, long-running service in
 [`whatsapp-service/`](whatsapp-service) so it can stay connected to WhatsApp
 24/7 on [Render](https://render.com). It owns the
-[Baileys](https://baileys.wiki/quickstart) linked-device socket, Google Gemini
+[Baileys](https://baileys.wiki/quickstart) linked-device socket, OpenRouter
 customer-care replies, and the 24-hour / 1-hour appointment reminders.
 
 The main [`backend/`](backend) API does not connect to WhatsApp itself. It
@@ -14,7 +14,7 @@ example a booking verification code or a vendor alert), using
 ```
 backend (main API) ──HTTP POST /send──▶ whatsapp-service (Render)
                                           ├─ Baileys socket ↔ WhatsApp
-                                          ├─ Gemini AI + Markdown help guide
+                                          ├─ OpenRouter AI + Markdown help guide
                                           └─ Reminder sweep (24h + 1h)
 ```
 
@@ -25,29 +25,29 @@ backend (main API) ──HTTP POST /send──▶ whatsapp-service (Render)
    once from the WhatsApp account that should be the support/business number.
    If the session expires or is logged out (`401`), the service clears the
    saved auth state and reconnects to print a fresh QR code.
-   On Render, credentials are stored in MongoDB (`WHATSAPP_AUTH_STORAGE=auto`
-   picks MongoDB when Render is detected) so the session survives restarts and
-   redeploys even without a persistent disk. Locally the `wa_auth/` folder is
-   used instead.
-2. **Replies to clients and the owner with Gemini.** Incoming direct messages
+   On Render, Baileys credentials are stored in PostgreSQL via Prisma
+   (`WHATSAPP_AUTH_STORAGE=auto` picks PostgreSQL when Render is detected) so
+   the session survives restarts and redeploys even without a persistent disk.
+   Locally the `wa_auth/` folder is used unless `WHATSAPP_AUTH_STORAGE=postgres`.
+2. **Replies to clients and the owner with OpenRouter.** Incoming direct messages
    are stored in `WhatsAppInboundMessage` and handled by
    `whatsappAssistant.js`:
-   - Informational questions about ifieware are answered dynamically by Gemini
+   - Informational questions about ifieware are answered dynamically by OpenRouter
      directly on WhatsApp.
    - For every message, relevant sections are retrieved from
      `knowledge/ifieware.md` (the Markdown help guide) and included in
-     Gemini's prompt along with the matching client's profile and recent
+     OpenRouter's prompt along with the matching client's profile and recent
      appointments (looked up by phone number; verification codes and internal
      payment secrets are never included).
    - Messages needing a human action get a "team will follow up" reply, and the
      server sends an "ACTION REQUIRED" WhatsApp message to the team number in
      `WHATSAPP_CARE_NOTIFY_NUMBER` with the client's details, the message, and
-     the recommended action. This also happens when Gemini is unavailable or a
+     the recommended action. This also happens when OpenRouter is unavailable or a
      client sends media the assistant cannot read.
    - Groups, status broadcasts, the account's own messages, reactions,
      stickers, and duplicates are ignored. Unreadable attachments are
      acknowledged and escalated.
-   - If Gemini is missing or fails, the client only gets a short "notified our
+   - If OpenRouter is missing or fails, the client only gets a short "notified our
      team" reply (no help-guide content or prompt details), and the team gets a
      high-priority WhatsApp escalation.
 3. **Sends automatic appointment reminders.** Every minute
@@ -81,7 +81,7 @@ code changes are needed.
 
 - On each incoming message, `services/knowledgeBase.js` tokenizes the message
   and recent conversation history, scores the Markdown sections, and retrieves
-  up to 6 relevant sections (capped at about 8,500 characters) for Gemini's
+  up to 6 relevant sections (capped at about 8,500 characters) for OpenRouter's
   system prompt.
 - `{{FRONTEND_URL}}` in the Markdown is replaced with the configured
   `FRONTEND_URL`.
@@ -89,7 +89,7 @@ code changes are needed.
   Render, commit changes to the file and redeploy the service.
 - To use a different Markdown file (for example outside the repo), set
   `WHATSAPP_KNOWLEDGE_FILE` (relative to `whatsapp-service/` unless absolute).
-- If Gemini is unavailable, the client only receives a short "notified our
+- If OpenRouter is unavailable, the client only receives a short "notified our
   team" message; the Markdown guide and AI instructions are never shown to the
   client. The team gets escalated on WhatsApp.
 - Keep the file free of secrets, verification codes, or internal credentials.
@@ -101,9 +101,14 @@ code changes are needed.
 The repository root contains [`render.yaml`](render.yaml). In Render, choose
 **New → Blueprint**, select this repository, and fill in the prompted secrets:
 
-- `MONGODB_URI` — same MongoDB database as the main backend.
+- `DATABASE_URL` — PostgreSQL connection string used by Prisma for all
+  WhatsApp messages and details. The Blueprint provisions a database and
+  injects this automatically; for a manual service, provide the connection
+  string from your Postgres provider.
 - `FRONTEND_URL` — your deployed frontend URL.
-- `GEMINI_API_KEY` — Google Gemini key from https://aistudio.google.com/apikey.
+- `OPENROUTER_API_KEY` — OpenRouter key from https://openrouter.ai/keys.
+- `OPENROUTER_MODEL` — model slug, e.g. `openrouter/free` or a specific
+  provider/model such as `openai/gpt-4o-mini`.
 
 `WHATSAPP_SERVICE_TOKEN` is generated automatically by the Blueprint. You can
 copy it from the Render service's **Environment** tab.
@@ -120,7 +125,7 @@ Create a Render **Web Service** from this repository and set:
 | --- | --- |
 | Root Directory | `whatsapp-service` |
 | Runtime | Node |
-| Build Command | `npm install` |
+| Build Command | `npm install && npm run db:prepare` |
 | Start Command | `npm start` |
 | Health Check Path | `/health` |
 | Instance Type | Always-on plan (e.g. `0.5c-512mb`) |
@@ -128,11 +133,11 @@ Create a Render **Web Service** from this repository and set:
 Environment variables (see `whatsapp-service/.env.example`):
 
 ```env
-MONGODB_URI=...
+DATABASE_URL=...
 FRONTEND_URL=https://your-frontend
 WHATSAPP_SERVICE_TOKEN=your-long-random-secret
-GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-2.5-flash
+OPENROUTER_API_KEY=...
+OPENROUTER_MODEL=openrouter/free
 WHATSAPP_KNOWLEDGE_FILE=./knowledge/ifieware.md
 WHATSAPP_CARE_NOTIFY_NUMBER=<team WhatsApp number with country code>
 WHATSAPP_CARE_ENABLED=true
@@ -179,7 +184,7 @@ All endpoints except `/health` require the service token.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Render health check; returns database and WhatsApp connection state. No token required. |
-| `GET` | `/status` | Connection state, `authStorage` (`mongodb` or `file`), linked number (masked), `careNotifyConfigured`, `careNotifyNumber` (masked), `careNotifyIsSelf`, and `lastTeamAlert`. |
+| `GET` | `/status` | Connection state, `authStorage` (`postgres` or `file`), linked number (masked), `careNotifyConfigured`, `careNotifyNumber` (masked), `careNotifyIsSelf`, and `lastTeamAlert`. |
 | `GET` | `/link` | Browser page showing the live QR code on an HTML canvas; `?format=json` returns the old JSON response. |
 | `GET` | `/link/qr` | Protected JSON with the current QR module matrix (`size` + `data`) used by the canvas page. |
 | `POST` | `/send` | Send `{ to, message }` or `{ chatId, message }`. |
@@ -192,8 +197,9 @@ Run the WhatsApp service:
 
 ```bash
 cd whatsapp-service
-cp .env.example .env   # set MONGODB_URI, GEMINI_API_KEY, WHATSAPP_SERVICE_TOKEN
+cp .env.example .env   # set DATABASE_URL, OPENROUTER_API_KEY, WHATSAPP_SERVICE_TOKEN
 npm install
+npm run db:prepare     # generate the Prisma client and apply migrations
 npm start              # http://localhost:4000, prints QR code in terminal
 ```
 
@@ -206,11 +212,31 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
+### Migrating existing WhatsApp data
+
+If the service already has data in MongoDB, copy it into PostgreSQL once:
+
+```bash
+cd whatsapp-service
+# Set DATABASE_URL in .env and point MONGODB_URI at the old MongoDB database.
+npm run migrate:mongo
+```
+
+The script upserts users, clients, appointments, settings, Baileys auth state,
+inbound messages, and care messages, and backfills the legacy 24-hour reminder
+timestamp from `reminder24hSentAt`. It is idempotent and safe to re-run.
+
+Note: the main backend currently uses MongoDB. If it writes the shared
+appointments/clients/settings/users, migrate that service to PostgreSQL as well
+(or re-run this migration after new bookings) so the WhatsApp service sees them.
+
 Useful environment options for the WhatsApp service:
 
-- `WHATSAPP_AUTH_STORAGE=auto|mongo|file` — where Baileys credentials are stored.
-  `auto` uses MongoDB when `RENDER` is set, otherwise files in `WA_AUTH_DIR`.
-- `WHATSAPP_CARE_ENABLED=false` — disable automatic Gemini replies/escalations.
+- `WHATSAPP_AUTH_STORAGE=auto|postgres|file` — where Baileys credentials are stored.
+  `auto` uses PostgreSQL when `RENDER` or `VERCEL` is detected, otherwise files
+  in `WA_AUTH_DIR`. Use `postgres` to store credentials in PostgreSQL outside
+  those platforms, or `file` to keep the local `wa_auth` folder.
+- `WHATSAPP_CARE_ENABLED=false` — disable automatic OpenRouter replies/escalations.
 - `WHATSAPP_KNOWLEDGE_FILE=./knowledge/ifieware.md` — Markdown help guide the
   assistant retrieves answers from.
 - `WHATSAPP_CARE_NOTIFY_NUMBER` — required team WhatsApp number (country code,
@@ -226,7 +252,9 @@ Useful environment options for the WhatsApp service:
   curl -X POST "https://<your-service>.onrender.com/care/test-notification?token=<WHATSAPP_SERVICE_TOKEN>"
   ```
 - `WHATSAPP_REMINDERS_ENABLED=false` — disable the 24h/1h reminder scheduler.
-- `GEMINI_API_BASE_URL`, `GEMINI_TIMEOUT_MS` — optional Gemini overrides.
+- `OPENROUTER_API_BASE_URL`, `META_TIMEOUT_MS` — optional OpenRouter base URL
+  and request timeout in milliseconds (defaults:
+  `https://openrouter.ai/api/v1` and 25000).
 
 ## Notes on Vercel
 
