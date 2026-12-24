@@ -11,7 +11,7 @@
     "prisma:generate": "prisma generate",
     "migrate:deploy": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
-    "db:prepare": "prisma generate && prisma migrate deploy",
+    "db:prepare": "prisma generate && prisma migrate deploy && ln -sfn ../../.prisma node_modules/@prisma/client/.prisma",
     "migrate:mongo": "node scripts/migrate-mongo-to-prisma.js"
   },
   "type": "module",

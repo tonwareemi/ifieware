@@ -507,14 +507,16 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
     );
     try {
       await prisma.whatsAppCareMessage.create({
-        contactKey,
-        kind: "owner_alert",
-        direction: "out",
-        to: null,
-        text: alertText,
-        replyToMessageId: record.messageId,
-        delivered: false,
-        deliveryError: error,
+        data: {
+          contactKey,
+          kind: "owner_alert",
+          direction: "out",
+          to: null,
+          text: alertText,
+          replyToMessageId: record.messageId,
+          delivered: false,
+          deliveryError: error,
+        },
       });
     } catch (dbError) {
       console.warn("Could not log owner alert:", dbError.message);
@@ -547,16 +549,18 @@ async function notifyOwner({ record, text, result, sendResult, context }) {
 
   try {
     await prisma.whatsAppCareMessage.create({
-      contactKey,
-      kind: "owner_alert",
-      direction: "out",
-      to: notifyNumber,
-      text: alertText,
-      replyToMessageId: record.messageId,
-      delivered: !!sendResultOwner.sent,
-      deliveryError: sendResultOwner.sent
-        ? null
-        : sendResultOwner.error || "Delivery failed",
+      data: {
+        contactKey,
+        kind: "owner_alert",
+        direction: "out",
+        to: notifyNumber,
+        text: alertText,
+        replyToMessageId: record.messageId,
+        delivered: !!sendResultOwner.sent,
+        deliveryError: sendResultOwner.sent
+          ? null
+          : sendResultOwner.error || "Delivery failed",
+      },
     });
   } catch (error) {
     console.warn("Could not log owner alert:", error.message);
@@ -581,9 +585,9 @@ async function sendClientReply(record, message) {
 
 async function saveCareMessage(data) {
   try {
-    await prisma.whatsAppCareMessage.create(data);
+    await prisma.whatsAppCareMessage.create({ data });
   } catch (error) {
-    if (error?.code === 11000) return;
+    if (error?.code === "P2002") return;
     console.warn("Could not save WhatsApp care message:", error.message);
   }
 }
@@ -603,16 +607,18 @@ export async function handleInboundWhatsAppMessage(record) {
   // cannot trigger duplicate AI replies.
   try {
     await prisma.whatsAppCareMessage.create({
-      contactKey,
-      kind: "inbound",
-      direction: "in",
-      chatId: record.chatId || null,
-      from: record.from || null,
-      text: text || `[${record.type || "message"} attachment]`,
-      messageId: record.messageId,
+      data: {
+        contactKey,
+        kind: "inbound",
+        direction: "in",
+        chatId: record.chatId || null,
+        from: record.from || null,
+        text: text || `[${record.type || "message"} attachment]`,
+        messageId: record.messageId,
+      },
     });
   } catch (error) {
-    if (error?.code === 11000) {
+    if (error?.code === "P2002") {
       return { skipped: true, reason: "duplicate" };
     }
     throw error;
