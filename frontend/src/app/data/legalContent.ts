@@ -230,8 +230,20 @@ export const termsDocument: LegalDocument = {
       ],
     },
     {
-      id: "availability-and-liability",
+      id: "confidentiality",
       number: 15,
+      title: "Confidentiality",
+      part: "Final provisions",
+      blocks: [
+        {
+          type: "paragraph",
+          text: "Each party will keep confidential the non-public information of the other party that it receives in connection with the Service, and will use it only for the purposes of these terms. This does not prevent disclosure that is required by law, necessary to carry out a booking, made with the other party’s consent, or relates to information that is publicly available, already known without a duty of confidence, or independently developed. We may share information with service providers who need it to provide the Service and who are bound by confidentiality obligations. This duty continues after the agency ends or your account is closed.",
+        },
+      ],
+    },
+    {
+      id: "availability-and-liability",
+      number: 16,
       title: "Availability and liability",
       part: "Final provisions",
       blocks: [
@@ -243,7 +255,7 @@ export const termsDocument: LegalDocument = {
     },
     {
       id: "your-responsibility-to-us",
-      number: 16,
+      number: 17,
       title: "Your responsibility to us",
       part: "Final provisions",
       blocks: [
@@ -255,7 +267,7 @@ export const termsDocument: LegalDocument = {
     },
     {
       id: "suspension-and-termination",
-      number: 17,
+      number: 18,
       title: "Suspension and termination",
       part: "Final provisions",
       blocks: [
@@ -267,7 +279,7 @@ export const termsDocument: LegalDocument = {
     },
     {
       id: "changes-to-these-terms",
-      number: 18,
+      number: 19,
       title: "Changes to these terms",
       part: "Final provisions",
       blocks: [
@@ -279,7 +291,7 @@ export const termsDocument: LegalDocument = {
     },
     {
       id: "disputes-and-governing-law",
-      number: 19,
+      number: 20,
       title: "Disputes and governing law",
       part: "Final provisions",
       blocks: [
@@ -291,7 +303,7 @@ export const termsDocument: LegalDocument = {
     },
     {
       id: "contact",
-      number: 20,
+      number: 21,
       title: "Contact",
       part: "Final provisions",
       blocks: [
@@ -318,7 +330,7 @@ export const privacyDocument: LegalDocument = {
       blocks: [
         {
           type: "paragraph",
-          text: "[Registered legal name] of [address] (“ifieware”, “we”) operates the scheduling service at https://ifieware.vercel.app and is the controller of the personal data described here. Contact our privacy lead at [privacy email] or [telephone]. This policy explains our handling of data under the Nigeria Data Protection Act 2023.",
+          text: "Hillar Zakana of no 8, chief ambaowei drive, new okaka road, okaka, yenegoa, Bayelsa state, Nigeria (“ifieware”, “we”) operates the scheduling service at https://ifieware.vercel.app and is the controller of the personal data described here. Contact our privacy lead at support@axisorb.cc or +2349078777000. This policy explains our handling of data under the Nigeria Data Protection Act 2023.",
         },
       ],
     },
