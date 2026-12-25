@@ -100,6 +100,8 @@ export default function AuthForm() {
   const [signupConfirmPassword, setSignupConfirmPassword] = useState("");
   const [signupName, setSignupName] = useState("");
   const [signupPhoneNumber, setSignupPhoneNumber] = useState("");
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [activeTab, setActiveTab] = useState("login");
   const [isLogin, setIsLogin] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [signingUp, setSigningUp] = useState(false);
@@ -196,6 +198,12 @@ export default function AuthForm() {
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!agreedToTerms) {
+      toast.error("Please accept the Terms of Service and Privacy Policy.", {
+        description: "You need to agree to them to create an account.",
+      });
+      return;
+    }
     if (signupPassword !== signupConfirmPassword) {
       toast.error("Passwords don't match!", {
         description: "Please make sure both password fields are identical.",
@@ -276,6 +284,12 @@ export default function AuthForm() {
   };
 
   const handleGoogleAuth = async () => {
+    if (activeTab === "signup" && !agreedToTerms) {
+      toast.error("Please accept the Terms of Service and Privacy Policy.", {
+        description: "You need to agree to them to create an account.",
+      });
+      return;
+    }
     if (googleLoading) return;
     setGoogleLoading(true);
     try {
@@ -298,6 +312,12 @@ export default function AuthForm() {
 
   const handleGooglePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (googlePendingIsNew && !agreedToTerms) {
+      toast.error("Please accept the Terms of Service and Privacy Policy.", {
+        description: "You need to agree to them to create an account.",
+      });
+      return;
+    }
     if (savingGooglePhone) return;
     setSavingGooglePhone(true);
     try {
@@ -459,6 +479,38 @@ export default function AuthForm() {
                         required
                       />
                     </div>
+                    {googlePendingIsNew && (
+                      <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
+                        <input
+                          id="google-signup-terms"
+                          type="checkbox"
+                          checked={agreedToTerms}
+                          onChange={(e) => setAgreedToTerms(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                          required
+                        />
+                        <label
+                          htmlFor="google-signup-terms"
+                          className="cursor-pointer text-[11px] leading-5 text-muted-foreground"
+                        >
+                          I agree to the{" "}
+                          <Link
+                            to="/terms"
+                            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                          >
+                            Terms of Service
+                          </Link>{" "}
+                          and{" "}
+                          <Link
+                            to="/privacy"
+                            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                          >
+                            Privacy Policy
+                          </Link>
+                          .
+                        </label>
+                      </div>
+                    )}
                     <Button
                       type="submit"
                       disabled={savingGooglePhone}
@@ -485,7 +537,11 @@ export default function AuthForm() {
               )}
 
               {googlePendingEmail === null && (
-              <Tabs defaultValue="login" className="w-full gap-4">
+              <Tabs
+                value={activeTab}
+                onValueChange={setActiveTab}
+                className="w-full gap-4"
+              >
                 <TabsList className="grid h-11 w-full grid-cols-2 rounded-xl bg-secondary p-1 text-muted-foreground">
                   <TabsTrigger
                     value="login"
@@ -572,7 +628,21 @@ export default function AuthForm() {
                       </Button>
                     </form>
                     <p className="mt-5 text-center text-[11px] leading-5 text-muted-foreground">
-                      By continuing you agree to our terms and privacy policy.
+                      By continuing you agree to our{" "}
+                      <Link
+                        to="/terms"
+                        className="underline underline-offset-2 hover:text-foreground"
+                      >
+                        terms
+                      </Link>{" "}
+                      and{" "}
+                      <Link
+                        to="/privacy"
+                        className="underline underline-offset-2 hover:text-foreground"
+                      >
+                        privacy policy
+                      </Link>
+                      .
                     </p>
                   </div>
                 </TabsContent>
@@ -684,6 +754,36 @@ export default function AuthForm() {
                             required
                           />
                         </div>
+                      </div>
+                      <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
+                        <input
+                          id="signup-terms"
+                          type="checkbox"
+                          checked={agreedToTerms}
+                          onChange={(e) => setAgreedToTerms(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                          required
+                        />
+                        <label
+                          htmlFor="signup-terms"
+                          className="cursor-pointer text-[11px] leading-5 text-muted-foreground"
+                        >
+                          I agree to the{" "}
+                          <Link
+                            to="/terms"
+                            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                          >
+                            Terms of Service
+                          </Link>{" "}
+                          and{" "}
+                          <Link
+                            to="/privacy"
+                            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+                          >
+                            Privacy Policy
+                          </Link>
+                          .
+                        </label>
                       </div>
                       <Button
                         type="submit"

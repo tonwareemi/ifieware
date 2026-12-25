@@ -1000,6 +1000,8 @@ export default function Landing() {
           <a href="#features">Features</a>
           <a href="#pricing">Pricing</a>
           <a href="#faq">FAQ</a>
+          <Link to="/terms">Terms of Service</Link>
+          <Link to="/privacy">Privacy Policy</Link>
           <span>© {new Date().getFullYear()} ifieware</span>
         </div>
       </footer>

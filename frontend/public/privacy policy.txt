@@ -1,0 +1,68 @@
+﻿ifieware Privacy Policy
+Draft for review · Effective date: 1 january 2027
+1. Who we are
+Hillar Zakana of no 8, chief ambaowei drive, new okaka road, okaka, yenegoa, Bayelsa state, Nigeria (“ifieware”, “we”) operates the scheduling service at https://ifieware.vercel.app and is the controller of the personal data described here. Contact our privacy lead at support@axisorb.cc or +2349078777000. This policy explains our handling of data under the Nigeria Data Protection Act 2023.
+2. What we collect
+* Account details: name, email address, telephone number and login details.
+* Booking details: date, time, time zone, location or meeting link, purpose, special requirements, messages and booking history.
+* Calendar data: availability you enter and, if you connect a calendar, the event times needed to find free slots.
+* Payment records: amount, the 1.5% paid booking fee, transaction reference, status and refunds. Our payment provider handles your card or bank details.
+* Technical data: IP address, device and browser type, access times and error logs.
+We get this from you, from the person you book with or who books with you, and from services you choose to connect. Please do not include health, religious or other sensitive information in booking notes unless it is necessary and you consent to our using it for that booking.
+3. Why we use it and our lawful basis
+Purpose
+	Lawful basis
+	Create accounts and manage bookings
+	Performing our contract with you
+	Act as your agent: relay requests, confirm, reschedule, remind
+	Performing our contract with you
+	Process paid bookings, fees and refunds
+	Contract and legal obligation
+	Keep the Service secure and prevent fraud
+	Legitimate interests
+	Keep tax and accounting records, answer lawful requests
+	Legal obligation
+	Send marketing or use non-essential cookies
+	Your consent
+	Use sensitive information in a booking
+	Your explicit consent
+	If we book you at another person’s request and you have no account, we use your details only to arrange and manage that booking, based on legitimate interests.
+We need your contact and booking details to make a booking. Without them we cannot provide it.
+4. Who we share it with
+* The Host or Client on the other side of your booking, limited to what the appointment requires.
+* Service providers acting for us, including Vercel (website hosting), [database provider], [email or SMS provider] and [payment provider].
+* Calendar or meeting services you connect.
+* Regulators, courts or law enforcement where the law requires it.
+* A buyer or successor if the business is transferred, with notice to you.
+We do not sell personal data.
+5. Transfers outside Nigeria
+Some providers may store or process data outside Nigeria. We transfer it only on a basis allowed by the Act, such as adequate protection, suitable contractual safeguards or another permitted ground. Contact us for details.
+6. Cookies and similar tools
+We use essential cookies or browser storage to keep you signed in and keep the site secure. Any analytics or advertising tools will run only if you accept them. You can decline them or change your choice at any time.
+7. How long we keep it
+Data
+	Retention period
+	Account details
+	While the account is open, then up to [30] days
+	Booking details and messages
+	[12] months after the appointment
+	Payment records
+	[6] years, or longer if the law requires
+	Technical logs
+	[90] days
+	We may keep data longer for an active dispute or legal duty. We then delete or anonymise it.
+8. Security
+We use reasonable technical and organisational safeguards, including encrypted connections and restricted access. No system is completely secure. If a breach is likely to put your rights at risk, we will notify the Nigeria Data Protection Commission within 72 hours of becoming aware of it. We will tell you promptly if the risk to you is high.
+9. Your rights
+Subject to the law, you may:
+* ask for access to, or a copy of, your data;
+* correct or delete it;
+* restrict or object to its use;
+* receive it in a portable format;
+* withdraw consent, without affecting earlier lawful use;
+* object to decisions made solely by automated processing that significantly affect you.
+Email [privacy email]. We may need to verify your identity, and we aim to reply within one month. You may also complain to the Nigeria Data Protection Commission.
+10. Children
+The Service is for people aged 18 or over. A parent or guardian may book for a child and must give consent for the child’s data. Contact us if a child has given us data without that consent.
+11. Changes
+We will post changes here with a new effective date, and notify you of material changes before they apply. Where consent is required for a new use, we will ask for it.

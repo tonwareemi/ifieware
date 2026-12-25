@@ -8,6 +8,8 @@ import DashboardPage from "./app/pages/DashboardPage.tsx";
 import BookingPage from "./app/pages/BookingPage.tsx";
 import ClientAccountPage from "./app/pages/ClientAccountPage.tsx";
 import AdminPage from "./app/pages/AdminPage.tsx";
+import TermsPage from "./app/pages/TermsPage.tsx";
+import PrivacyPage from "./app/pages/PrivacyPage.tsx";
 import LegacyRedirect from "./app/App.tsx";
 import { WhatsAppChatButton } from "./app/components/WhatsAppChatButton.tsx";
 import "./styles/index.css";
@@ -44,6 +46,14 @@ const router = createBrowserRouter([
   {
     path: "/admin/:section",
     element: <AdminPage />,
+  },
+  {
+    path: "/terms",
+    element: <TermsPage />,
+  },
+  {
+    path: "/privacy",
+    element: <PrivacyPage />,
   },
   {
     path: "*",
