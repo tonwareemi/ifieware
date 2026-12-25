@@ -15,6 +15,16 @@ import {
   retryAppointmentPayout,
 } from "../services/paymentFlow.js";
 import { normalizeServices, toPlain } from "../utils.js";
+import { getEmailConfigError, sendEmail } from "../services/email.js";
+import {
+  applyTemplate,
+  buildEmailDocument,
+  buildEmailText,
+  htmlToText,
+  isValidEmail,
+  normalizeRecipients,
+  sanitizeEmailHtml,
+} from "../services/adminEmail.js";
 
 const adminRouter = express.Router();
 adminRouter.use(requireAdminAuth);
@@ -1431,6 +1441,269 @@ adminRouter.post("/payments/:recordId/retry-payout", async (req, res) => {
     });
   } catch (error) {
     console.error("Admin retry payout error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ─── Custom emails ───────────────────────────────────────────────────────────
+
+const MAX_EMAIL_RECIPIENTS = 500;
+const EMAIL_CONCURRENCY = 5;
+
+function validDistinctEmails(emails) {
+  return new Set(
+    (emails || [])
+      .map((email) => String(email || "").trim())
+      .filter((email) => isValidEmail(email))
+      .map((email) => email.toLowerCase())
+  );
+}
+
+async function runWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await worker(items[index], index);
+      }
+    }
+  );
+  await Promise.all(runners);
+  return results;
+}
+
+adminRouter.get("/emails/recipients", async (req, res) => {
+  try {
+    const role = req.query.role === "client" ? "client" : "vendor";
+    const q = String(req.query.q || "").trim();
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+    const skip = (page - 1) * limit;
+    const rx = q ? regexFilter(q) : null;
+
+    const [vendorEmails, clientEmails] = await Promise.all([
+      User.distinct("email"),
+      Client.distinct("email"),
+    ]);
+    const vendorSet = validDistinctEmails(vendorEmails);
+    const clientSet = validDistinctEmails(clientEmails);
+    const allSet = new Set([...vendorSet, ...clientSet]);
+
+    if (role === "client") {
+      const filter = {};
+      if (rx) filter.$or = [{ name: rx }, { email: rx }, { phone: rx }, { id: rx }];
+      const [clients, total] = await Promise.all([
+        Client.find(filter)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Client.countDocuments(filter),
+      ]);
+      return res.status(200).json({
+        role,
+        items: clients.map((client) => ({
+          id: client.id,
+          role: "client",
+          name: client.name || "",
+          email: client.email || "",
+        })),
+        counts: {
+          all: allSet.size,
+          vendors: vendorSet.size,
+          clients: clientSet.size,
+        },
+        meta: { page, limit, total, pages: Math.ceil(total / limit) || 1 },
+      });
+    }
+
+    const filter = {};
+    if (rx) {
+      filter.$or = [{ username: rx }, { email: rx }, { phoneNumber: rx }, { id: rx }];
+    }
+    const [users, total] = await Promise.all([
+      User.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(filter),
+    ]);
+    res.status(200).json({
+      role,
+      items: users.map((user) => ({
+        id: user.id,
+        role: "vendor",
+        name: user.username || "",
+        email: user.email || "",
+      })),
+      counts: {
+        all: allSet.size,
+        vendors: vendorSet.size,
+        clients: clientSet.size,
+      },
+      meta: { page, limit, total, pages: Math.ceil(total / limit) || 1 },
+    });
+  } catch (error) {
+    console.error("Admin email recipients error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+adminRouter.post("/emails/send", async (req, res) => {
+  try {
+    const configError = getEmailConfigError();
+    if (configError) {
+      return res.status(503).json({ error: configError });
+    }
+
+    const body = req.body || {};
+    const recipientType = ["all", "vendors", "clients", "selected"].includes(
+      body.recipientType
+    )
+      ? body.recipientType
+      : "";
+    if (!recipientType) {
+      return res.status(400).json({ error: "Choose who should receive this email." });
+    }
+
+    const subject = String(body.subject || "")
+      .replace(/[\r\n]+/g, " ")
+      .trim();
+    if (!subject) {
+      return res.status(400).json({ error: "Add a subject line." });
+    }
+    if (subject.length > 200) {
+      return res.status(400).json({ error: "Subject line cannot exceed 200 characters." });
+    }
+
+    const rawHtml = String(body.html || "").trim();
+    if (!rawHtml) {
+      return res.status(400).json({ error: "Write a message before sending." });
+    }
+    if (rawHtml.length > 100000) {
+      return res.status(400).json({ error: "The email body is too large." });
+    }
+    const cleanHtml = sanitizeEmailHtml(rawHtml);
+    if (!htmlToText(cleanHtml)) {
+      return res.status(400).json({ error: "Write a message before sending." });
+    }
+
+    let rows = [];
+    if (recipientType === "selected") {
+      const selected = [
+        ...new Set(
+          (Array.isArray(body.selectedEmails) ? body.selectedEmails : [])
+            .map((email) => String(email || "").trim())
+            .filter((email) => isValidEmail(email))
+        ),
+      ];
+      if (!selected.length) {
+        return res
+          .status(400)
+          .json({ error: "Select at least one recipient with a valid email address." });
+      }
+      if (selected.length > MAX_EMAIL_RECIPIENTS) {
+        return res.status(400).json({
+          error: `You can send to at most ${MAX_EMAIL_RECIPIENTS} recipients at once.`,
+        });
+      }
+      const [users, clients] = await Promise.all([
+        User.find({ email: { $in: selected } }).select("username email").lean(),
+        Client.find({ email: { $in: selected } }).select("name email").lean(),
+      ]);
+      rows = [
+        ...users.map((user) => ({
+          email: user.email,
+          name: user.username || "",
+          role: "vendor",
+        })),
+        ...clients.map((client) => ({
+          email: client.email,
+          name: client.name || "",
+          role: "client",
+        })),
+      ];
+    } else if (recipientType === "vendors") {
+      const users = await User.find({}).select("username email").lean();
+      rows = users.map((user) => ({
+        email: user.email,
+        name: user.username || "",
+        role: "vendor",
+      }));
+    } else if (recipientType === "clients") {
+      const clients = await Client.find({}).select("name email").lean();
+      rows = clients.map((client) => ({
+        email: client.email,
+        name: client.name || "",
+        role: "client",
+      }));
+    } else {
+      const [users, clients] = await Promise.all([
+        User.find({}).select("username email").lean(),
+        Client.find({}).select("name email").lean(),
+      ]);
+      rows = [
+        ...users.map((user) => ({
+          email: user.email,
+          name: user.username || "",
+          role: "vendor",
+        })),
+        ...clients.map((client) => ({
+          email: client.email,
+          name: client.name || "",
+          role: "client",
+        })),
+      ];
+    }
+
+    const recipients = normalizeRecipients(rows);
+    if (!recipients.length) {
+      return res
+        .status(400)
+        .json({ error: "No matching user accounts found for these recipients." });
+    }
+    if (recipients.length > MAX_EMAIL_RECIPIENTS) {
+      return res.status(400).json({
+        error: `This audience has ${recipients.length} recipients. The limit is ${MAX_EMAIL_RECIPIENTS} per send; narrow the audience or select specific users.`,
+      });
+    }
+
+    const results = await runWithConcurrency(
+      recipients,
+      EMAIL_CONCURRENCY,
+      async (recipient) => {
+        const personalSubject = applyTemplate(subject, recipient);
+        const personalHtml = applyTemplate(cleanHtml, recipient, {
+          htmlEscape: true,
+        });
+        const result = await sendEmail({
+          to: recipient.email,
+          subject: personalSubject,
+          text: buildEmailText(personalHtml),
+          html: buildEmailDocument(personalHtml, recipient),
+        });
+        return {
+          email: recipient.email,
+          sent: !!result.sent,
+          error: result.sent ? "" : result.error || "Could not send email.",
+        };
+      }
+    );
+
+    const failures = results.filter((result) => !result.sent);
+    res.status(200).json({
+      total: recipients.length,
+      sent: recipients.length - failures.length,
+      failed: failures.length,
+      failures: failures.slice(0, 50),
+    });
+  } catch (error) {
+    console.error("Admin email send error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });

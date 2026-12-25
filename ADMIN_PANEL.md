@@ -36,6 +36,12 @@ are signed in.
 - **Payments** — searchable/filterable ledger of every checkout transaction
   with its stored fee breakdown, payout state and refund state. Admins can
   inspect a record, refund a paid transaction, or retry a failed vendor payout.
+- **Email users** — rich-text composer for sending custom emails to all users,
+  vendors, clients, or individually selected accounts. Supports `{{name}}` and
+  `{{email}}` personalization, a live preview, send confirmation, and a
+  per-recipient delivery report. Sending uses the existing Cloudflare Email
+  Service configuration (`CF_API_TOKEN` and `CF_FROM`); each send is capped at
+  500 unique recipients.
 
 ## 3. Profit calculation
 
@@ -87,3 +93,5 @@ All routes are under `/api/admin` and require
 | GET | `/payments?q=&status=&payoutStatus=&refundStatus=&from=&to=&page=` | Payment ledger with filtered totals |
 | POST | `/payments/:recordId/refund` | Refund a paid transaction via Paystack |
 | POST | `/payments/:recordId/retry-payout` | Retry a failed payout |
+| GET | `/emails/recipients?role=vendor\|client&q=&page=` | Searchable recipient picker with audience counts |
+| POST | `/emails/send` | Send a custom email to all, vendors, clients, or selected users |

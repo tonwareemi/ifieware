@@ -23,22 +23,25 @@ function getTransporter(token) {
   return transporter;
 }
 
-export async function sendEmail({ to, subject, text, html }) {
+export function getEmailConfigError() {
   const token = getToken();
   if (!token) {
-    return {
-      sent: false,
-      error: "Cloudflare Email Service not configured. Set CF_API_TOKEN in .env",
-    };
+    return "Cloudflare Email Service not configured. Set CF_API_TOKEN in .env";
   }
-
   const from = String(process.env.CF_FROM || "").trim();
   if (!from) {
-    return {
-      sent: false,
-      error: "Cloudflare Email Service not configured. Set CF_FROM in .env",
-    };
+    return "Cloudflare Email Service not configured. Set CF_FROM in .env";
   }
+  return "";
+}
+
+export async function sendEmail({ to, subject, text, html }) {
+  const token = getToken();
+  const configError = getEmailConfigError();
+  if (configError) {
+    return { sent: false, error: configError };
+  }
+  const from = String(process.env.CF_FROM || "").trim();
 
   try {
     const info = await getTransporter(token).sendMail({

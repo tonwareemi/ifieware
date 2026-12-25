@@ -6,6 +6,7 @@ import {
   CreditCard,
   LayoutDashboard,
   LogOut,
+  Mail,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import AdminLogin from "../components/admin/AdminLogin";
 import OverviewSection from "../components/admin/OverviewSection";
 import PaymentsSection from "../components/admin/PaymentsSection";
 import UsersSection from "../components/admin/UsersSection";
+import EmailsSection from "../components/admin/EmailsSection";
 import type { AdminProfile } from "../components/admin/types";
 import { Spinner } from "../components/admin/ui";
 
@@ -28,6 +30,7 @@ const SECTIONS = [
   { id: "overview", label: "Overview & profit", icon: LayoutDashboard },
   { id: "users", label: "Users & vendors", icon: Users },
   { id: "payments", label: "Payments", icon: CreditCard },
+  { id: "emails", label: "Email users", icon: Mail },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -183,6 +186,7 @@ function AdminShell({
           {section === "overview" && <OverviewSection />}
           {section === "users" && <UsersSection />}
           {section === "payments" && <PaymentsSection />}
+          {section === "emails" && <EmailsSection />}
         </main>
       </div>
     </div>
